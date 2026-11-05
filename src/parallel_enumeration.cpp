@@ -1,0 +1,246 @@
+#include "subgraph_enumeration.h"
+#include "lazy_candidates.h"
+#include "parallel_work_queue.h"
+#include <atomic>
+#include <exception>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <thread>
+
+namespace {
+enum class StopReason { running, count, time, failure };
+struct alignas(64) Worker {
+    std::vector<Vertex> embedding;
+    std::vector<bool> used;
+    LazyCandidates candidates;
+    SuccessorEquivalentCache equivalence;
+    std::vector<Vertex> rows;
+    std::vector<uint8_t> expanded;
+    size_t buffered = 0;
+    uint64_t states = 0, processed = 0, completed = 0, batches = 0, exported_expanded = 0;
+    Worker(Graph* query, Graph* data, const std::vector<Vertex>& order, bool size_first,
+           bool compression, uint32_t buffer_rows) : embedding(order.size(), 0),
+        used(data->getVerticesCount(), false), candidates(query, data, order, size_first),
+        equivalence(order, query, data, compression) {
+        rows.reserve(size_t(buffer_rows) * query->getVerticesCount());
+        expanded.reserve(buffer_rows);
+    }
+};
+}
+
+void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
+    if (!worker_threads || split_threshold < 2 || !result_buffer_rows)
+        throw std::runtime_error("Invalid worker, split threshold or result buffer configuration");
+    const uint32_t n = query->getVerticesCount();
+    const uint32_t threads = n ? worker_threads : 1;
+    const auto prepare_start = std::chrono::steady_clock::now();
+    std::vector<std::unique_ptr<Worker>> workers;
+    workers.reserve(threads);
+    // Prepare incoming CSR and every worker context serially before shared reads.
+    for (uint32_t i = 0; i < threads; ++i)
+        workers.emplace_back(new Worker(query, data_graph_, order_, smallest_intersection_first,
+                                        enable_successor_equivalence, result_buffer_rows));
+    worker_threads_used_ = threads;
+    equivalence_groups_ = workers.front()->equivalence.groupCount();
+    compressed_ = workers.front()->equivalence.compressedVertices();
+    std::cout << "Worker threads: " << threads << ", result buffer rows/worker: " << result_buffer_rows << '\n'
+              << "Successor equivalence groups: " << equivalence_groups_ << std::endl;
+    preprocessing_time_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - prepare_start).count();
+    uint32_t roots = 1;
+    if (n) data_graph_->getVerticesByLabel(query->getVertexLabel(order_[1]), roots);
+    SearchTaskQueue queue(roots, threads);
+    const auto enumeration_start = std::chrono::steady_clock::now();
+    if (time_limit_) deadline_ = enumeration_start + std::chrono::seconds(*time_limit_);
+    alignas(64) std::atomic<StopReason> reason{StopReason::running};
+    std::atomic<bool> failed{false};
+    alignas(64) std::atomic<uint64_t> reserved{0};
+    std::mutex failure_mutex, callback_mutex;
+    std::exception_ptr failure;
+    auto stop = [&](StopReason why) {
+        StopReason expected = StopReason::running;
+        if (reason.compare_exchange_strong(expected, why)) queue.cancel();
+    };
+    auto cancelled = [&] {
+        if (reason.load(std::memory_order_relaxed) != StopReason::running) return true;
+        if (count_limit_ && reserved.load(std::memory_order_relaxed) >= *count_limit_) {
+            stop(StopReason::count);
+            return true;
+        }
+        if (time_limit_ && std::chrono::steady_clock::now() >= deadline_) {
+            stop(StopReason::time);
+            return true;
+        }
+        return false;
+    };
+    auto record_failure = [&] {
+        {
+            std::lock_guard<std::mutex> lock(failure_mutex);
+            if (!failure) failure = std::current_exception();
+        }
+        failed.store(true);
+        stop(StopReason::failure);
+    };
+    // Reserve whole batches atomically, so finite limits cannot be exceeded.
+    auto reserve_rows = [&](size_t requested) -> size_t {
+        if (failed.load()) return 0;
+        if (!count_limit_) {
+            reserved.fetch_add(requested, std::memory_order_relaxed);
+            return requested;
+        }
+        uint64_t current = reserved.load(std::memory_order_relaxed);
+        while (current < *count_limit_) {
+            uint64_t take = std::min<uint64_t>(requested, *count_limit_ - current);
+            if (reserved.compare_exchange_weak(current, current + take)) {
+                if (current + take == *count_limit_) stop(StopReason::count);
+                return take;
+            }
+        }
+        return 0;
+    };
+    auto run_worker = [&](uint32_t id) {
+        Worker& worker = *workers[id];
+        auto flush = [&] {
+            if (!worker.buffered) return;
+            size_t take = reserve_rows(worker.buffered);
+            if (take) {
+                if (on_match_batch) {
+                    on_match_batch(worker.rows.data(), take, n);
+                } else if (on_match) {
+                    // Preserve the serial callback contract for C++ API consumers.
+                    std::lock_guard<std::mutex> lock(callback_mutex);
+                    std::vector<Vertex> mapping(n);
+                    for (size_t row = 0; row < take; ++row) {
+                        for (uint32_t u = 0; u < n; ++u) mapping[u] = worker.rows[row * n + u];
+                        on_match(mapping);
+                    }
+                }
+#if PRINT_RESULT == 1
+                {
+                    std::lock_guard<std::mutex> lock(callback_mutex);
+                    for (size_t row = 0; row < take; ++row) {
+                        std::vector<Vertex> mapping(n + 1, 0);
+                        for (uint32_t depth = 1; depth <= n; ++depth) {
+                            mapping[depth] = worker.rows[row * n + order_[depth]];
+                            std::cout << mapping[depth] << " ";
+                        }
+                        std::cout << std::endl;
+                        matches_.push_back(std::move(mapping));
+                    }
+                }
+#endif
+                worker.exported_expanded += std::count(worker.expanded.begin(), worker.expanded.begin() + take, uint8_t(1));
+                ++worker.batches;
+            }
+            worker.rows.clear();
+            worker.expanded.clear();
+            worker.buffered = 0;
+        };
+        auto emit = [&](const std::vector<Vertex>& mapping) {
+            if (cancelled()) return false;
+            size_t offset = worker.rows.size();
+            worker.rows.resize(offset + n);
+            for (uint32_t depth = 1; depth <= n; ++depth)
+                worker.rows[offset + order_[depth]] = mapping[depth];
+            worker.expanded.push_back(worker.equivalence.groupCount() && mapping != worker.embedding);
+            ++worker.buffered;
+            if (worker.buffered >= result_buffer_rows) flush();
+            return !cancelled();
+        };
+        std::function<bool(uint32_t, uint32_t, uint32_t)> search =
+                [&](uint32_t depth, uint32_t begin, uint32_t requested_end) {
+            if (cancelled()) return false;
+            if (depth > n) return worker.equivalence.expand(worker.embedding, emit, cancelled);
+            Vertex u = order_[depth];
+            CandidateView view = worker.candidates.prepare(depth, worker.embedding);
+            uint32_t end = requested_end == std::numeric_limits<uint32_t>::max() ? view.count : requested_end;
+            if (begin > end || end > view.count) throw std::logic_error("Invalid donated DFS candidate range");
+            for (uint32_t i = begin; i < end; ++i) {
+                if (cancelled()) { worker.candidates.release(depth); return false; }
+                if (threads > 1 && ((i - begin) % 64 == 0))
+                    while (queue.donate(worker.embedding, depth, i, end, split_threshold)) {}
+                Vertex v = view.values[i];
+                ++worker.states;
+                if (!homo && (worker.used[v] || data_graph_->getVertexDegree(v) < query->getVertexDegree(u))) continue;
+                if (query->checkEdgeExistence(u, u) && !data_graph_->checkEdgeExistence(v, v)) continue;
+                worker.embedding[depth] = v;
+                if (!worker.equivalence.isCanonical(depth, worker.embedding)) continue;
+                if (!homo) worker.used[v] = true;
+                bool proceed = search(depth + 1, 0, std::numeric_limits<uint32_t>::max());
+                if (!homo) worker.used[v] = false;
+                if (!proceed) { worker.candidates.release(depth); return false; }
+            }
+            worker.candidates.release(depth);
+            return true;
+        };
+        try {
+            SearchTask task;
+            while (!cancelled() && queue.take(task)) {
+                // A task guard must finish even if allocation or output throws.
+                struct Finish {
+                    SearchTaskQueue& queue;
+                    ~Finish() { queue.finish(); }
+                } finish{queue};
+                ++worker.processed;
+                worker.candidates.releaseAll();
+                for (size_t i = 0; i < task.prefix.size(); ++i) {
+                    worker.embedding[i + 1] = task.prefix[i];
+                    if (!homo) worker.used[task.prefix[i]] = true;
+                }
+                bool complete = search(task.prefix.size() + 1, task.begin, task.end);
+                for (Vertex v : task.prefix) if (!homo) worker.used[v] = false;
+                if (complete) ++worker.completed;
+            }
+            // Even timeout cancellation drains rows already found into the result file.
+            flush();
+        } catch (...) { record_failure(); }
+    };
+    if (threads == 1) {
+        try { run_worker(0); } catch (...) { record_failure(); }
+    } else {
+        std::vector<std::thread> pool;
+        pool.reserve(threads);
+        std::mutex start_mutex;
+        std::condition_variable start_ready;
+        bool started = false;
+        try {
+            for (uint32_t id = 0; id < threads; ++id) pool.emplace_back([&, id] {
+                try {
+                    {
+                        std::unique_lock<std::mutex> lock(start_mutex);
+                        start_ready.wait(lock, [&] { return started; });
+                    }
+                    run_worker(id);
+                } catch (...) { record_failure(); }
+            });
+        } catch (...) { record_failure(); }
+        {
+            std::lock_guard<std::mutex> lock(start_mutex);
+            started = true;
+        }
+        start_ready.notify_all();
+        for (auto& thread : pool) thread.join();
+    }
+    if (failure) std::rethrow_exception(failure);
+    emb_count_ = reserved.load();
+    timed_out_ = reason.load() == StopReason::time;
+    enumeration_time_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - enumeration_start).count();
+    tasks_created_ = queue.created();
+    tasks_split_ = queue.splits();
+    peak_queued_tasks_ = queue.peak();
+    for (const auto& worker : workers) {
+        active_workers_ += worker->processed != 0;
+        tasks_processed_ += worker->processed;
+        tasks_completed_ += worker->completed;
+        result_batches_ += worker->batches;
+        state_count_ += worker->states;
+        intersection_count_ += worker->candidates.intersections;
+        candidate_computations_ += worker->candidates.computations;
+        candidate_cache_hits_ += worker->candidates.cache_hits;
+        candidate_shared_hits_ += worker->candidates.shared_hits;
+        peak_candidate_buffer_bytes_ += worker->candidates.peak_buffer_bytes;
+        equivalence_pruned_prefixes_ += worker->equivalence.pruned_prefixes;
+        equivalence_expanded_matches_ += worker->exported_expanded;
+    }
+}

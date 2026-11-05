@@ -1,0 +1,16 @@
+[
+  {
+    "name": "soc-Pokec",
+    "nodes": 1632803,
+    "arcs": 30622564,
+    "url": "https://snap.stanford.edu/data/soc-pokec-relationships.txt.gz",
+    "source": "https://snap.stanford.edu/data/soc-Pokec.html"
+  },
+  {
+    "name": "soc-LiveJournal1",
+    "nodes": 4847571,
+    "arcs": 68993773,
+    "url": "https://snap.stanford.edu/data/soc-LiveJournal1.txt.gz",
+    "source": "https://snap.stanford.edu/data/soc-LiveJournal1.html"
+  }
+]

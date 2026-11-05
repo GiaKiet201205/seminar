@@ -1,0 +1,6 @@
+/build/
+/results/
+/datasets/snap/*.gz
+/datasets/snap/*.part*
+__pycache__/
+/datasets/**/*.tcsr*

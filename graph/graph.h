@@ -1,0 +1,207 @@
+#pragma once
+#include <unordered_map>
+#include <iostream>
+#include <vector>
+#include <algorithm>
+#include "../utility/sparsepp/spp.h"
+#include "../configuration/config.h"
+
+
+using spp::sparse_hash_map;
+class Graph {
+private:
+    bool enable_label_offset_;
+    bool enable_edge_index_;
+
+    uint32_t vertices_count_;
+    uint32_t edges_count_;
+    uint32_t labels_count_;
+    uint32_t max_degree_;
+    uint32_t max_label_frequency_;
+
+    uint32_t* offsets_;
+    Vertex * neighbors_;
+    Label* labels_;
+
+    // Directed arcs, separate from the simple undirected planning topology.
+    std::vector<std::vector<Vertex>> outgoing_;
+    std::vector<uint32_t> outgoing_offsets_;
+    std::vector<Vertex> outgoing_neighbors_;
+    std::vector<uint32_t> incoming_offsets_;
+    std::vector<Vertex> incoming_neighbors_;
+    std::vector<uint64_t> original_ids_;
+    std::string input_format_ = "graph";
+    uint32_t* reverse_index_offsets_;
+    uint32_t* reverse_index_;
+
+    int* core_table_;
+    uint32_t core_length_;
+
+    std::unordered_map<Label, uint32_t> labels_frequency_;
+    sparse_hash_map<uint64_t, std::vector<edge>* >* edge_index_;
+
+    uint32_t* labels_offsets_;
+    sparse_hash_map<uint32_t, uint32_t>* nlf_;
+
+private:
+    void BuildReverseIndex();
+    void BuildTopologyAndIndexes();
+
+    void BuildNLF();
+    void BuildLabelOffset();
+
+public:
+    Graph(const bool enable_label_offset, const bool enable_edge_index = true) {
+        enable_label_offset_ = enable_label_offset;
+        enable_edge_index_ = enable_edge_index;
+
+        vertices_count_ = 0;
+        edges_count_ = 0;
+        labels_count_ = 0;
+        max_degree_ = 0;
+        max_label_frequency_ = 0;
+        core_length_ = 0;
+
+        offsets_ = NULL;
+        neighbors_ = NULL;
+        labels_ = NULL;
+        reverse_index_offsets_ = NULL;
+        reverse_index_ = NULL;
+        core_table_ = NULL;
+        labels_frequency_.clear();
+        edge_index_ = NULL;
+        labels_offsets_ = NULL;
+        nlf_ = NULL;
+    }
+
+    ~Graph() {
+        delete[] offsets_;
+        delete[] neighbors_;
+        delete[] labels_;
+        delete[] reverse_index_offsets_;
+        delete[] reverse_index_;
+        delete[] core_table_;
+        if (edge_index_) {
+            for (const auto& entry : *edge_index_) delete entry.second;
+        }
+        delete edge_index_;
+        delete[] labels_offsets_;
+        delete[] nlf_;
+    }
+
+public:
+    void loadGraphFromFile(const std::string& file_path);
+    void loadBinaryCSR(const std::string& file_path);
+    void storeBinaryCSR(const std::string& file_path) const;
+    void loadDefaultQuery();
+    uint64_t getOriginalVertexId(Vertex id) const {
+        return original_ids_.empty() ? id : original_ids_[id];
+    }
+    const std::string& getInputFormat() const { return input_format_; }
+    void buildIncomingIndex();
+    bool hasEdgeIndex() const { return edge_index_ != nullptr; }
+    const Vertex* getOutgoingNeighbors(Vertex id, uint32_t& count) const {
+        count = outgoing_offsets_[id + 1] - outgoing_offsets_[id];
+        return count ? outgoing_neighbors_.data() + outgoing_offsets_[id] : nullptr;
+    }
+    const Vertex* getIncomingNeighbors(Vertex id, uint32_t& count) const {
+        count = incoming_offsets_[id + 1] - incoming_offsets_[id];
+        return count ? incoming_neighbors_.data() + incoming_offsets_[id] : nullptr;
+    }
+    void loadGraphFromFileCompressed(const std::string& degree_path, const std::string& edge_path,
+                                     const std::string& label_path);
+    void storeComparessedGraph(const std::string& degree_path, const std::string& edge_path,
+                               const std::string& label_path);
+    void printGraphMetaData();
+public:
+    const uint32_t getLabelsCount() const {
+        return labels_count_;
+    }
+
+    const uint32_t getVerticesCount() const {
+        return vertices_count_;
+    }
+
+    const uint32_t getEdgesCount() const {
+        return edges_count_;
+    }
+
+    const uint32_t getGraphMaxDegree() const {
+        return max_degree_;
+    }
+
+    const uint32_t getGraphMaxLabelFrequency() const {
+        return max_label_frequency_;
+    }
+
+    // Distinct weak neighbors, used by the planning and pruning algorithms.
+    const uint32_t getVertexDegree(const Vertex id) const {
+        return offsets_[id + 1] - offsets_[id];
+    }
+
+    const uint32_t getLabelsFrequency(const Label label) const {
+        return labels_frequency_.find(label) == labels_frequency_.end() ? 0 : labels_frequency_.at(label);
+    }
+
+    const uint32_t getCoreValue(const Vertex id) const {
+        return core_table_[id];
+    }
+
+    const uint32_t get2CoreSize() const {
+        return core_length_;
+    }
+    const Label getVertexLabel(const Vertex id) const {
+        return labels_[id];
+    }
+
+    // Weak neighbors (incoming union outgoing); arc checks use checkEdgeExistence.
+    const Vertex * getVertexNeighbors(const Vertex id, uint32_t& count) const {
+        count = offsets_[id + 1] - offsets_[id];
+        return neighbors_ + offsets_[id];
+    }
+
+    const sparse_hash_map<uint64_t, std::vector<edge>*>* getEdgeIndex() const {
+        return edge_index_;
+    }
+
+    const uint32_t * getVerticesByLabel(const Label id, uint32_t& count) const {
+        count = reverse_index_offsets_[id + 1] - reverse_index_offsets_[id];
+        return reverse_index_ + reverse_index_offsets_[id];
+    }
+
+    const Vertex * getNeighborsByLabel(const Vertex id, const Label label, uint32_t& count) const {
+        uint32_t offset = id * labels_count_ + label;
+        count = labels_offsets_[offset + 1] - labels_offsets_[offset];
+        return neighbors_ + labels_offsets_[offset];
+    }
+
+    const sparse_hash_map<uint32_t, uint32_t>* getVertexNLF(const Vertex id) const {
+        return nlf_ + id;
+    }
+
+    // True only for the arc u -> v. Vertex IDs are never swapped.
+    bool checkEdgeExistence(Vertex u, Vertex v) const {
+        return std::binary_search(outgoing_neighbors_.begin() + outgoing_offsets_[u],
+                                  outgoing_neighbors_.begin() + outgoing_offsets_[u + 1], v);
+    }
+
+    bool checkEdgeExistence(Vertex u, Vertex v, Label u_label) const {
+        return getVertexLabel(u) == u_label && checkEdgeExistence(u, v);
+    }
+
+    // Weak adjacency is used only for planning, core decomposition and joins.
+    bool checkAdjacency(Vertex u, Vertex v) const {
+        uint32_t count;
+        const Vertex* neighbors = getVertexNeighbors(u, count);
+        return std::binary_search(neighbors, neighbors + count, v);
+    }
+
+    uint32_t getTopologyEdgesCount() const {
+        return offsets_[vertices_count_] / 2;
+    }
+
+    void buildCoreTable();
+
+    void buildEdgeIndex();
+};
+
