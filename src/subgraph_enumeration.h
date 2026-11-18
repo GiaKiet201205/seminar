@@ -15,6 +15,7 @@
 
 #include "successor_equivalent_cache.h"
 #include "subtree_reducer.h"
+#include "lazy_pruner.h"
 
 #if PRINT_MEM_INFO == 1
 #include <thread>
@@ -66,12 +67,22 @@ public:
 
     uint32_t worker_threads = 1;
     uint32_t split_threshold = 256;
-    uint32_t result_buffer_rows = 4096;
+    uint32_t result_buffer_rows = 256;
+    uint64_t candidate_workspace_bytes = 32 * 1024 * 1024;
+    uint64_t candidate_scan_fallbacks_ = 0;
     uint32_t worker_threads_used_ = 0, active_workers_ = 0;
     uint64_t tasks_created_ = 0, tasks_processed_ = 0, tasks_completed_ = 0;
     uint64_t tasks_split_ = 0, peak_queued_tasks_ = 0, result_batches_ = 0;
     bool use_lazy_candidates = true;
     bool smallest_intersection_first = true;
+    bool enable_forward_check = false;
+    bool enable_hall_check = false, enable_arc_check = false;
+    uint32_t failure_cache_capacity = 0, filter_budget = 8192;
+    LazyPruningStats pruning_stats_;
+    bool work_stealing = false;
+    uint64_t stolen_tasks_ = 0, queue_wait_ns_ = 0;
+    uint64_t forward_checks_ = 0, forward_pruned_ = 0, forward_candidate_visits_ = 0;
+    uint64_t forward_intersections_ = 0, forward_cache_hits_ = 0;
     uint64_t candidate_computations_ = 0, candidate_cache_hits_ = 0, candidate_shared_hits_ = 0;
     uint64_t peak_candidate_buffer_bytes_ = 0;
     bool enable_successor_equivalence = SUCCESSOR_EQUIVALENT_SET == 1;

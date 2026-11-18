@@ -6,10 +6,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.resource_profile import profile_arguments
+from scripts.resource_profile import profile_arguments, low_memory_arguments
 
 
 class ResourceProfileTest(unittest.TestCase):
+    def test_low_memory(self):
+        args = low_memory_arguments(['data.tcsr'])
+        self.assertEqual(args[args.index('--threads') + 1], '1')
+        self.assertIn('mmap', args)
+        self.assertIn('scan', args)
+        for args in (['--threads','4'], ['--incoming-mode','memory'], ['--workspace-mb','65'],
+                     ['--heap-limit-mb','0'], ['--candidate-mode','eager']):
+            with self.assertRaises(ValueError):
+                low_memory_arguments(args)
     def test_configuration(self):
         self.assertEqual(profile_arguments(['data.tcsr'])[-4:],
                          ['--candidate-mode', 'lazy', '--threads', '4'])

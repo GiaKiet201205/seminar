@@ -17,12 +17,12 @@ def run(root, data, *options, success=True):
 
 
 def read_summary(path):
-    assert path.stat().st_size < 4096
+    assert path.stat().st_size < 8192
     with path.open(newline='') as stream:
         rows = list(csv.DictReader(stream))
-    assert len(rows) == 24
+    assert len(rows) >= 34
     assert all(set(row) == {'Thông số', 'Giá trị', 'Đơn vị'} for row in rows)
-    assert len({row['Thông số'] for row in rows}) == 24
+    assert len({row['Thông số'] for row in rows}) == len(rows)
     assert next(row['Đơn vị'] for row in rows if row['Thông số'] == 'Tổng thời gian chạy') == 'giây'
     assert not Path(str(path) + '.part').exists()
     return {row['Thông số']: row['Giá trị'] for row in rows}

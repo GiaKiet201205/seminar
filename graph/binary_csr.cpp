@@ -6,6 +6,9 @@
 #include <stdexcept>
 #include <unordered_set>
 #include <zlib.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 namespace {
 // Version 1 uses little-endian uint32/uint64 words, without native struct padding.
@@ -54,6 +57,16 @@ struct Reader {
         }
     }
     template<class T> T word() { T value; block(&value, sizeof(value)); return value; }
+    void endpoints(uint64_t count, uint64_t vertices) {
+        std::vector<Vertex> chunk(65536);
+        while (count) {
+            size_t length = std::min<uint64_t>(count, chunk.size());
+            block(chunk.data(), length * sizeof(Vertex));
+            for (size_t i = 0; i < length; ++i)
+                require(chunk[i] < vertices, "Invalid mapped CSR endpoint");
+            count -= length;
+        }
+    }
 };
 uint64_t file_bytes(uint64_t n, uint64_t m, uint64_t weak, uint64_t labels,
                     uint64_t groups, bool ids) {
@@ -87,7 +100,7 @@ void Graph::storeBinaryCSR(const std::string& file_path) const {
         writer.block(labels_, uint64_t(vertices_count_) * sizeof(Label));
         if (!original_ids_.empty()) writer.block(original_ids_.data(), uint64_t(vertices_count_) * 8);
         writer.block(outgoing_offsets_.data(), uint64_t(vertices_count_ + 1) * 4);
-        writer.block(outgoing_neighbors_.data(), uint64_t(edges_count_) * 4);
+        writer.block(outgoingData(), uint64_t(edges_count_) * 4);
         writer.block(offsets_, uint64_t(vertices_count_ + 1) * 4);
         writer.block(neighbors_, uint64_t(offsets_[vertices_count_]) * 4);
         writer.block(reverse_index_offsets_, uint64_t(labels_count_ + 1) * 4);
@@ -109,7 +122,13 @@ void Graph::storeBinaryCSR(const std::string& file_path) const {
     }
 }
 
-void Graph::loadBinaryCSR(const std::string& file_path) {
+void Graph::releaseMapping() {
+    if (mapped_file_) munmap(mapped_file_, mapped_bytes_);
+    mapped_file_ = nullptr;
+    mapped_bytes_ = 0;
+}
+
+void Graph::loadBinaryCSR(const std::string& file_path, bool mapped) {
     check_binary_host_endian();
     Reader reader(file_path);
     char found_magic[8];
@@ -127,6 +146,17 @@ void Graph::loadBinaryCSR(const std::string& file_path) {
     require((n == 0) == (labels == 0), "Invalid binary CSR label count");
     require(std::filesystem::file_size(file_path) == file_bytes(n, m, weak, labels, groups, flags & 2),
             "Binary CSR file size does not match header");
+    if (mapped) {
+        require(!enable_edge_index_ && !enable_label_offset_, "Mapped CSR requires lazy graph indexes");
+        int descriptor = ::open(file_path.c_str(), O_RDONLY);
+        require(descriptor >= 0, "Cannot open mapped CSR");
+        mapped_bytes_ = std::filesystem::file_size(file_path);
+        void* address = mmap(nullptr, mapped_bytes_, PROT_READ, MAP_PRIVATE, descriptor, 0);
+        ::close(descriptor);
+        require(address != MAP_FAILED, "Cannot map CSR file");
+        mapped_file_ = address;
+        madvise(mapped_file_, mapped_bytes_, MADV_RANDOM);
+    }
     vertices_count_ = n; edges_count_ = m; labels_count_ = labels;
     labels_ = new Label[n];
     reader.block(labels_, n * 4);
@@ -135,13 +165,26 @@ void Graph::loadBinaryCSR(const std::string& file_path) {
         reader.block(original_ids_.data(), n * 8);
     }
     outgoing_offsets_.resize(n + 1);
-    outgoing_neighbors_.resize(m);
     reader.block(outgoing_offsets_.data(), (n + 1) * 4);
-    reader.block(outgoing_neighbors_.data(), m * 4);
+    if (mapped) {
+        mapped_outgoing_ = reinterpret_cast<const Vertex*>(static_cast<const char*>(mapped_file_) +
+                            static_cast<uint64_t>(reader.stream.tellg()));
+        reader.endpoints(m, n);
+    } else {
+        outgoing_neighbors_.resize(m);
+        reader.block(outgoing_neighbors_.data(), m * 4);
+    }
     offsets_ = new uint32_t[n + 1];
-    neighbors_ = new Vertex[weak];
     reader.block(offsets_, (n + 1) * 4);
-    reader.block(neighbors_, weak * 4);
+    if (mapped) {
+        neighbors_ = reinterpret_cast<Vertex*>(static_cast<char*>(mapped_file_) +
+                       static_cast<uint64_t>(reader.stream.tellg()));
+        mapped_topology_ = true;
+        reader.endpoints(weak, n);
+    } else {
+        neighbors_ = new Vertex[weak];
+        reader.block(neighbors_, weak * 4);
+    }
     reverse_index_offsets_ = new uint32_t[labels + 1];
     reverse_index_ = new uint32_t[n];
     reader.block(reverse_index_offsets_, (labels + 1) * 4);
@@ -196,8 +239,10 @@ void Graph::loadBinaryCSR(const std::string& file_path) {
         require(reverse_index_[u] < n, "Invalid binary CSR label index");
         max_degree_ = std::max(max_degree_, offsets_[u + 1] - offsets_[u]);
     }
-    for (Vertex v : outgoing_neighbors_) require(v < n, "Invalid binary CSR arc endpoint");
-    for (uint64_t j = 0; j < weak; ++j) require(neighbors_[j] < n, "Invalid binary CSR topology endpoint");
+    if (!mapped) {
+        for (Vertex v : outgoing_neighbors_) require(v < n, "Invalid binary CSR arc endpoint");
+        for (uint64_t j = 0; j < weak; ++j) require(neighbors_[j] < n, "Invalid binary CSR topology endpoint");
+    }
     if (edge_index_) for (const auto& entry : *edge_index_) {
         for (const edge& item : *entry.second) {
             Vertex u = item.vertices_[0], v = item.vertices_[1];

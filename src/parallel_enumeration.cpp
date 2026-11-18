@@ -15,16 +15,19 @@ struct alignas(64) Worker {
     std::vector<Vertex> embedding;
     std::vector<bool> used;
     LazyCandidates candidates;
+    std::unique_ptr<LazyPruner> pruner;
     SuccessorEquivalentCache equivalence;
     std::vector<Vertex> rows;
     std::vector<uint8_t> expanded;
     size_t buffered = 0;
     uint64_t states = 0, processed = 0, completed = 0, batches = 0, exported_expanded = 0;
+    uint64_t queue_wait_ns = 0;
     Worker(Graph* query, Graph* data, const std::vector<Vertex>& order, bool size_first,
-           bool compression, uint32_t buffer_rows) : embedding(order.size(), 0),
-        used(data->getVerticesCount(), false), candidates(query, data, order, size_first),
-        equivalence(order, query, data, compression) {
-        rows.reserve(size_t(buffer_rows) * query->getVerticesCount());
+           const SuccessorEquivalentCache& plan, uint32_t buffer_rows, uint64_t workspace,
+           bool materialize) : embedding(order.size(), 0),
+        used(data->getVerticesCount(), false), candidates(query, data, order, size_first, workspace),
+        equivalence(plan) {
+        if (materialize) rows.reserve(size_t(buffer_rows) * query->getVerticesCount());
         expanded.reserve(buffer_rows);
     }
 };
@@ -38,10 +41,22 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
     const auto prepare_start = std::chrono::steady_clock::now();
     std::vector<std::unique_ptr<Worker>> workers;
     workers.reserve(threads);
+    SuccessorEquivalentCache equivalence_plan(order_, query, data_graph_, enable_successor_equivalence);
+    LazyPruningOptions pruning{enable_forward_check, enable_hall_check, enable_arc_check,
+                               failure_cache_capacity, filter_budget};
+    uint64_t worker_workspace = candidate_workspace_bytes / threads;
+    uint64_t dfs_workspace = pruning.enabled() ? worker_workspace / 2 : worker_workspace;
+    pruning.workspace_bytes = worker_workspace - dfs_workspace;
+    const bool materialize = bool(on_match) || bool(on_match_batch) || PRINT_RESULT == 1;
     // Prepare incoming CSR and every worker context serially before shared reads.
     for (uint32_t i = 0; i < threads; ++i)
         workers.emplace_back(new Worker(query, data_graph_, order_, smallest_intersection_first,
-                                        enable_successor_equivalence, result_buffer_rows));
+                                        equivalence_plan, result_buffer_rows, dfs_workspace, materialize));
+    if (pruning.enabled()) {
+        if (!filter_budget) throw std::runtime_error("Filter budget must be positive");
+        for (auto& worker : workers)
+            worker->pruner.reset(new LazyPruner(query, data_graph_, order_, smallest_intersection_first, homo, pruning));
+    }
     worker_threads_used_ = threads;
     equivalence_groups_ = workers.front()->equivalence.groupCount();
     compressed_ = workers.front()->equivalence.compressedVertices();
@@ -50,7 +65,7 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
     preprocessing_time_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - prepare_start).count();
     uint32_t roots = 1;
     if (n) data_graph_->getVerticesByLabel(query->getVertexLabel(order_[1]), roots);
-    SearchTaskQueue queue(roots, threads);
+    SearchTaskQueue queue(roots, threads, work_stealing);
     const auto enumeration_start = std::chrono::steady_clock::now();
     if (time_limit_) deadline_ = enumeration_start + std::chrono::seconds(*time_limit_);
     alignas(64) std::atomic<StopReason> reason{StopReason::running};
@@ -139,14 +154,19 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
         };
         auto emit = [&](const std::vector<Vertex>& mapping) {
             if (cancelled()) return false;
-            size_t offset = worker.rows.size();
-            worker.rows.resize(offset + n);
-            for (uint32_t depth = 1; depth <= n; ++depth)
-                worker.rows[offset + order_[depth]] = mapping[depth];
+            if (materialize) {
+                size_t offset = worker.rows.size();
+                worker.rows.resize(offset + n);
+                for (uint32_t depth = 1; depth <= n; ++depth)
+                    worker.rows[offset + order_[depth]] = mapping[depth];
+            }
             worker.expanded.push_back(worker.equivalence.groupCount() && mapping != worker.embedding);
             ++worker.buffered;
             if (worker.buffered >= result_buffer_rows) flush();
             return !cancelled();
+        };
+        auto forward_check = [&](uint32_t depth) {
+            return !worker.pruner || worker.pruner->check(depth, worker.embedding, worker.used, cancelled);
         };
         std::function<bool(uint32_t, uint32_t, uint32_t)> search =
                 [&](uint32_t depth, uint32_t begin, uint32_t requested_end) {
@@ -159,15 +179,19 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
             for (uint32_t i = begin; i < end; ++i) {
                 if (cancelled()) { worker.candidates.release(depth); return false; }
                 if (threads > 1 && ((i - begin) % 64 == 0))
-                    while (queue.donate(worker.embedding, depth, i, end, split_threshold)) {}
+                    while (queue.donate(worker.embedding, depth, i, end, split_threshold, id)) {}
                 Vertex v = view.values[i];
                 ++worker.states;
+                if (!view.exact && !worker.candidates.accepts(depth, v, worker.embedding)) continue;
                 if (!homo && (worker.used[v] || data_graph_->getVertexDegree(v) < query->getVertexDegree(u))) continue;
                 if (query->checkEdgeExistence(u, u) && !data_graph_->checkEdgeExistence(v, v)) continue;
                 worker.embedding[depth] = v;
                 if (!worker.equivalence.isCanonical(depth, worker.embedding)) continue;
                 if (!homo) worker.used[v] = true;
-                bool proceed = search(depth + 1, 0, std::numeric_limits<uint32_t>::max());
+                bool supported = forward_check(depth);
+                bool proceed = supported
+                    ? search(depth + 1, 0, std::numeric_limits<uint32_t>::max())
+                    : !cancelled();
                 if (!homo) worker.used[v] = false;
                 if (!proceed) { worker.candidates.release(depth); return false; }
             }
@@ -176,7 +200,12 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
         };
         try {
             SearchTask task;
-            while (!cancelled() && queue.take(task)) {
+            while (!cancelled()) {
+                const auto waiting = std::chrono::steady_clock::now();
+                bool acquired = queue.take(task, id);
+                worker.queue_wait_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now() - waiting).count();
+                if (!acquired) break;
                 // A task guard must finish even if allocation or output throws.
                 struct Finish {
                     SearchTaskQueue& queue;
@@ -229,6 +258,7 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
     tasks_created_ = queue.created();
     tasks_split_ = queue.splits();
     peak_queued_tasks_ = queue.peak();
+    stolen_tasks_ = queue.stolen();
     for (const auto& worker : workers) {
         active_workers_ += worker->processed != 0;
         tasks_processed_ += worker->processed;
@@ -240,6 +270,30 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
         candidate_cache_hits_ += worker->candidates.cache_hits;
         candidate_shared_hits_ += worker->candidates.shared_hits;
         peak_candidate_buffer_bytes_ += worker->candidates.peak_buffer_bytes;
+        candidate_scan_fallbacks_ += worker->candidates.scan_fallbacks;
+        queue_wait_ns_ += worker->queue_wait_ns;
+        if (worker->pruner) {
+            const auto& stats = worker->pruner->stats;
+            forward_checks_ += stats.checks;
+            forward_pruned_ += stats.pruned;
+            forward_candidate_visits_ += stats.visits;
+#define ADD_PRUNING_STAT(field) pruning_stats_.field += stats.field
+            ADD_PRUNING_STAT(failure_hits); ADD_PRUNING_STAT(failure_inserts); ADD_PRUNING_STAT(failure_resets);
+            ADD_PRUNING_STAT(hall_checks); ADD_PRUNING_STAT(hall_pruned);
+            ADD_PRUNING_STAT(arc_checks); ADD_PRUNING_STAT(arc_pruned); ADD_PRUNING_STAT(budget_skips);
+            ADD_PRUNING_STAT(peak_domain_values); ADD_PRUNING_STAT(peak_failure_entries);
+            ADD_PRUNING_STAT(failure_bytes);
+#undef ADD_PRUNING_STAT
+            const auto& lookahead = worker->pruner->candidates;
+            candidate_scan_fallbacks_ += lookahead.scan_fallbacks;
+            forward_intersections_ += lookahead.intersections;
+            forward_cache_hits_ += lookahead.cache_hits;
+            intersection_count_ += lookahead.intersections;
+            candidate_computations_ += lookahead.computations;
+            candidate_cache_hits_ += lookahead.cache_hits;
+            candidate_shared_hits_ += lookahead.shared_hits;
+            peak_candidate_buffer_bytes_ += lookahead.peak_buffer_bytes;
+        }
         equivalence_pruned_prefixes_ += worker->equivalence.pruned_prefixes;
         equivalence_expanded_matches_ += worker->exported_expanded;
     }

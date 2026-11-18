@@ -55,8 +55,9 @@ vertices with identical structural dependencies can have different used sets.
 Both outgoing and incoming arc directions belong to the key. A changed binding
 invalidates reuse even if the query vertex and label are unchanged.
 
-An incoming CSR index is built only if the selected order needs incoming
-neighbors. It is global to the data graph, not replicated per query edge. In lazy
+With explicit `--incoming-mode memory`, an incoming CSR index is built only if
+the selected order needs incoming neighbors. The CLI now defaults to `scan`,
+using weak neighbors with per-candidate direction checks, without this index. It is global to the data graph, not replicated per query edge. In lazy
 mode the `.tcsr` label-pair edge index is consumed in bounded chunks for validation
 and CRC, but is not retained in RAM. The binary format and existing caches remain
 compatible; conversion still writes complete caches usable by either mode.
@@ -80,3 +81,8 @@ cannot predict a full run's speedup.
 Tests cover lazy/eager/brute-force equality, directed reciprocal constraints,
 self-loops, disconnected queries, labels, source IDs, changed dependencies,
 ancestor-view lifetimes, no-copy CSR views, and cardinality-ordered intersections.
+
+Finite workspace providers can return a sorted superset with `exact=false`;
+DFS and lookahead must call `accepts` before using a value. Ancestor sharing is
+disabled in this path to keep donated candidate ranges deterministic. See
+[low-memory execution](low_memory.md).

@@ -40,7 +40,22 @@ int main() {
         LazyCandidates ordered(&query, &data, order, true), unsorted(&query, &data, order, false);
         std::vector<Vertex> expected = {1500,1501,1502};
         require(values(ordered.prepare(4, embedding)) == expected);
+        LazyCandidates streaming(&query, &data, order, true, 0);
+        auto streamed = streaming.prepare(4, embedding);
+        require(!streamed.exact && streaming.scan_fallbacks == 1 && streaming.peak_buffer_bytes == 0);
+        std::vector<Vertex> accepted;
+        for (uint32_t i = 0; i < streamed.count; ++i)
+            if (streaming.accepts(4, streamed.values[i], embedding)) accepted.push_back(streamed.values[i]);
+        require(accepted == expected);
         require(values(unsorted.prepare(4, embedding)) == expected);
+        // Future slots deliberately contain different bindings. Lookahead must
+        // ignore them, and must invalidate its cache when another depth binds.
+        LazyCandidates lookahead(&query, &data, order);
+        require(values(lookahead.prepare(4, embedding, 1)).size() == 1997);
+        lookahead.release(4);
+        require(values(lookahead.prepare(4, embedding, 2)).size() == 1000);
+        lookahead.release(4);
+        require(values(lookahead.prepare(4, embedding, 3)) == expected);
         require(ordered.peak_buffer_bytes <= 2 * expected.size() * sizeof(Vertex));
         require(unsorted.peak_buffer_bytes > 100 * ordered.peak_buffer_bytes);
         std::cout << "Intersection buffers (bytes): " << unsorted.peak_buffer_bytes

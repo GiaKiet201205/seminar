@@ -1,5 +1,20 @@
 # TriFMatch
 
+## Máy ít RAM: cách chạy ưu tiên
+
+```sh
+python3 run.py --profile low-memory DATA.txt.gz --query QUERY.graph --all
+```
+
+Profile này chạy **một worker**, dùng CSR mmap, không dựng incoming CSR, ngân sách
+mảng ứng viên/filter 16 MiB, buffer 128 hàng và giới hạn cấp phát heap 512 MiB.
+SNAP được chuyển đổi bằng SQLite trên đĩa, không giữ toàn bộ danh sách cạnh trong
+RAM. `--heap-limit-mb` có thể điều chỉnh; giới hạn này không phải trần RSS vì các
+trang file mmap vẫn có thể nằm trong RAM. Bộ chuyển đổi cần thêm dung lượng đĩa.
+[Thiết kế và phép đo dưới ngân sách tài nguyên](docs/low_memory.md).
+Các bảng benchmark phía dưới là phép đo trước đợt cải tiến low-memory; phép đo
+mới có 1 triệu đỉnh, 12 triệu cạnh và tìm hết 90 triệu ánh xạ trên một CPU.
+
 ## Chạy soc-Pokec / soc-LiveJournal1
 
 Yêu cầu: C++17, CMake, Python 3.8+ và thư viện phát triển zlib
@@ -138,8 +153,17 @@ RAM/cache trong summary. [Thiết kế, nguồn MESM/LIGHT và giới hạn áp 
 
 ## Song song theo root và cân bằng tải động
 
-Chế độ `lazy` mặc định dùng `--threads auto`, tận dụng số luồng phần cứng mà hệ
-thống báo (máy hiện tại là 16). CSR được chia sẻ; từng worker có cache DFS và bộ
+Lazy mode có **forward checking, failure cache, kiểm tra Hall và arc consistency**
+tùy chọn. Có thể chọn scheduler `steal` dùng deque riêng từng worker, hoặc lưu các
+mảng cạnh lớn bằng mmap của `.tcsr`. Mỗi tính năng có công tắc và thống kê riêng
+để benchmark; mặc định giữ baseline cũ. Đây là các điều kiện cắt tỉa được triển
+khai cho lazy, chưa phải toàn bộ FD/CD nguyên bản của TriFMatch.
+[Thiết kế và cách chạy](docs/lazy_forward_check.md),
+[báo cáo triển khai và kiểm chứng](docs/development_report.md).
+
+Chế độ `lazy` mặc định dùng **một worker** để tiết kiệm tài nguyên. Chỉ dùng
+`--threads auto` hoặc nhiều worker khi chủ động muốn tăng song song.
+CSR được chia sẻ; từng worker có cache DFS và bộ
 đệm riêng. Hàng đợi MPMC toàn cục cấp các nhóm root nhỏ. Khi gặp nhánh lớn, worker
 tách phần chưa duyệt thành tác vụ con để worker khác nhận, kể cả khi chỉ có một
 root hợp lệ.
@@ -153,7 +177,7 @@ Các tùy chọn:
 
 - `--threads N|auto`: số worker; dùng `1` để chạy đối chiếu tuần tự.
 - `--split-threshold N`: tách khoảng ứng viên còn lớn, mặc định 256, tối thiểu 2.
-- `--result-buffer-rows N`: số hàng trong bộ đệm riêng mỗi worker, mặc định 4096.
+- `--result-buffer-rows N`: số hàng trong bộ đệm riêng mỗi worker, mặc định 256.
 
 Khi bật `--output-mode matches`, mỗi worker định dạng một lô JSON ngoài khóa, rồi khóa ngắn để ghi lô vào **cùng
 một tệp kết quả**. Tệp vẫn được công bố khi đóng JSON xong, không cần merge nhiều

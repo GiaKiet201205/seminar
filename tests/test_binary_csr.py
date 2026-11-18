@@ -19,8 +19,9 @@ def run(command, success=True):
     return result
 
 
-def match(data, query, output):
-    run([BINARY, '--output-mode', 'matches', '--threads', '1', data, '--query', query, '--output', output])
+def match(data, query, output, storage='memory'):
+    run([BINARY, '--output-mode', 'matches', '--threads', '1', data, '--query', query, '--output', output,
+         '--graph-storage', storage])
     return json.loads(output.read_text())
 
 
@@ -47,6 +48,9 @@ def main():
             for key in ('data_vertices', 'data_arcs', 'query_vertex_ids'):
                 assert text[key] == binary[key]
             assert binary['input_format'] == 'binary_csr'
+            mapped = match(cache, query, root / f'mapped-{index}.json', 'mmap')
+            assert sorted(mapped['matches']) == sorted(binary['matches'])
+            assert mapped['graph_storage'] == 'mmap'
             # Refuse clobbering an existing output, including the input itself.
             before = cache.read_bytes()
             run([CONVERTER, source, cache], success=False)
@@ -66,6 +70,8 @@ def main():
             output = root / f'bad-{index}.json'
             run([BINARY, '--output-mode', 'matches', path, '--query', query, '--output', output], success=False)
             assert not output.exists() and not Path(str(output) + '.part').exists()
+            run([BINARY, path, '--query', query, '--output', output, '--graph-storage', 'mmap'], success=False)
+            assert not output.exists()
         # Script reuses a fresh cache and regenerates it when the source changes.
         spec = importlib.util.spec_from_file_location('convert_graph', ROOT / 'scripts/convert_graph.py')
         module = importlib.util.module_from_spec(spec)
@@ -80,12 +86,12 @@ def main():
         document = match(target, query, root / 'fresh.json')
         assert document['data_arcs'] == 3 and len(document['matches']) == 3
         # Exercise the public wrapper: auto cache, reuse, and explicit text fallback.
-        for index, flags in enumerate([[], [], ['--no-binary-cache']]):
+        for index, flags in enumerate([[], [], ['--no-binary-cache'], ['--graph-storage', 'mmap']]):
             output = root / f'wrapper-{index}.json'
             run([sys.executable, ROOT / 'run.py', '--output-mode', 'matches', source, '--query', query,
                  '--output', output, *flags])
             document = json.loads(output.read_text())
-            assert document['input_format'] == ('snap' if flags else 'binary_csr')
+            assert document['input_format'] == ('snap' if '--no-binary-cache' in flags else 'binary_csr')
             assert document['summary']['complete'] is True
             assert len(document['matches']) == 3
 

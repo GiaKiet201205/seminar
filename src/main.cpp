@@ -26,8 +26,14 @@ struct Parameters {
     bool all_results = false;
     bool summary_only = true;
     bool lazy_candidates = true, smallest_first = true, threads_explicit = false;
-    uint32_t threads = std::max(1u, std::thread::hardware_concurrency());
-    uint32_t split_threshold = 256, result_buffer_rows = 4096;
+    bool forward_check = false;
+    bool hall_check = false, arc_check = false, stealing = false, mmap_graph = false;
+    bool scan_incoming = true;
+    std::string storage = "auto";
+    uint32_t workspace_mb = 32, heap_limit_mb = 0;
+    uint32_t failure_cache = 0, filter_budget = 8192;
+    uint32_t threads = 1;
+    uint32_t split_threshold = 256, result_buffer_rows = 256;
     bool successor_equivalence = SUCCESSOR_EQUIVALENT_SET == 1;
     std::optional<uint64_t> count_limit;
     std::optional<uint32_t> time_limit;
@@ -52,12 +58,22 @@ static void usage() {
               << "--output-mode summary|matches  Summary CSV (default) or full mapping JSON\n"
               << "--num N|MAX       Optional match cap (default: disabled; MAX disables it)\n"
               << "--time-limit S|MAX Optional seconds cap (default: disabled; MAX disables it)\n"
-              << "--threads N|auto             Lazy DFS workers (default auto)\n"
+              << "--threads N|auto             Lazy DFS workers (default 1)\n"
               << "--split-threshold N          Donate large candidate ranges (default 256)\n"
-              << "--result-buffer-rows N       Rows per worker/output batch (default 4096)\n"
+              << "--result-buffer-rows N       Rows per worker/output batch (default 256)\n"
               << "--candidate-mode lazy|eager    On-demand CSR candidates (default lazy)\n"
               << "--intersection-order size|query  Operand ordering in lazy mode (default size)\n"
               << "--successor-equivalence on|off  Directed query compression (default on)\n"
+              << "--forward-check on|off        Lazy forward checking (default off)\n"
+              << "--hall-check on|off           Distinct-domain feasibility (default off)\n"
+              << "--arc-check on|off            Unbound arc consistency (default off)\n"
+              << "--failure-cache N             Failed-domain entries/worker (default 0)\n"
+              << "--filter-budget N             Strong-filter work budget/prefix (default 8192)\n"
+              << "--scheduler shared|steal      Lazy task scheduler (default shared)\n"
+              << "--graph-storage auto|memory|mmap  Auto maps binary CSR in lazy mode (default auto)\n"
+              << "--incoming-mode scan|memory  Avoid incoming CSR or build it (default scan)\n"
+              << "--workspace-mb N            Total lazy candidate/filter array budget (default 32; 0 scans)\n"
+              << "--heap-limit-mb N           Linux heap/anonymous allocation limit (default 0: inherited)\n"
               << "--output PATH     One result file (default results/<data>_<unique-run>.csv)\n";
 }
 
@@ -72,6 +88,16 @@ static Parameters parseArgs(int argc, char** argv) {
         {"num", required_argument, nullptr, 'n'},
         {"time-limit", required_argument, nullptr, 't'},
         {"successor-equivalence", required_argument, nullptr, 'e'},
+        {"forward-check", required_argument, nullptr, 'F'},
+        {"hall-check", required_argument, nullptr, 1001},
+        {"arc-check", required_argument, nullptr, 1002},
+        {"failure-cache", required_argument, nullptr, 1003},
+        {"filter-budget", required_argument, nullptr, 1004},
+        {"scheduler", required_argument, nullptr, 1005},
+        {"graph-storage", required_argument, nullptr, 1006},
+        {"incoming-mode", required_argument, nullptr, 1007},
+        {"workspace-mb", required_argument, nullptr, 1008},
+        {"heap-limit-mb", required_argument, nullptr, 1009},
         {"candidate-mode", required_argument, nullptr, 'm'},
         {"intersection-order", required_argument, nullptr, 'i'},
         {"threads", required_argument, nullptr, 'j'},
@@ -104,6 +130,46 @@ static Parameters parseArgs(int argc, char** argv) {
                 if (std::string(optarg) != "on" && std::string(optarg) != "off")
                     throw std::runtime_error("--successor-equivalence must be on or off");
                 parameters.successor_equivalence = std::string(optarg) == "on";
+                break;
+            case 'F':
+                if (std::string(optarg) != "on" && std::string(optarg) != "off")
+                    throw std::runtime_error("--forward-check must be on or off");
+                parameters.forward_check = std::string(optarg) == "on";
+                break;
+            case 1001:
+            case 1002:
+                if (std::string(optarg) != "on" && std::string(optarg) != "off")
+                    throw std::runtime_error("Filter switches must be on or off");
+                (selected == 1001 ? parameters.hall_check : parameters.arc_check) = std::string(optarg) == "on";
+                break;
+            case 1003:
+                parameters.failure_cache = unsignedNumber(optarg, std::numeric_limits<uint32_t>::max());
+                break;
+            case 1004:
+                parameters.filter_budget = unsignedNumber(optarg, std::numeric_limits<uint32_t>::max());
+                if (!parameters.filter_budget) throw std::runtime_error("Filter budget must be positive");
+                break;
+            case 1005:
+                if (std::string(optarg) != "shared" && std::string(optarg) != "steal")
+                    throw std::runtime_error("--scheduler must be shared or steal");
+                parameters.stealing = std::string(optarg) == "steal";
+                break;
+            case 1006:
+                if (std::string(optarg) != "auto" && std::string(optarg) != "memory" && std::string(optarg) != "mmap")
+                    throw std::runtime_error("--graph-storage must be auto, memory or mmap");
+                parameters.storage = optarg;
+                parameters.mmap_graph = std::string(optarg) == "mmap";
+                break;
+            case 1007:
+                if (std::string(optarg) != "scan" && std::string(optarg) != "memory")
+                    throw std::runtime_error("--incoming-mode must be scan or memory");
+                parameters.scan_incoming = std::string(optarg) == "scan";
+                break;
+            case 1008:
+                parameters.workspace_mb = unsignedNumber(optarg, std::numeric_limits<uint32_t>::max());
+                break;
+            case 1009:
+                parameters.heap_limit_mb = unsignedNumber(optarg, std::numeric_limits<uint32_t>::max());
                 break;
             case 'm':
                 if (std::string(optarg) != "lazy" && std::string(optarg) != "eager")
@@ -139,7 +205,29 @@ static Parameters parseArgs(int argc, char** argv) {
         throw std::runtime_error("--all requires unlimited results and time; remove --num and --time-limit or set them to MAX");
     if (!parameters.lazy_candidates && parameters.threads_explicit && parameters.threads > 1)
         throw std::runtime_error("Multiple workers require --candidate-mode lazy; eager supports --threads 1");
+    if (!parameters.lazy_candidates && parameters.forward_check)
+        throw std::runtime_error("--forward-check on requires --candidate-mode lazy");
+    if (!parameters.lazy_candidates && (parameters.hall_check || parameters.arc_check ||
+            parameters.failure_cache || parameters.stealing || parameters.mmap_graph))
+        throw std::runtime_error("Lazy filters, work stealing and mmap require --candidate-mode lazy");
     return parameters;
+}
+
+static uint64_t heapLimitBytes() {
+    rlimit limit;
+    if (getrlimit(RLIMIT_DATA, &limit)) throw std::runtime_error("Cannot inspect allocation limit");
+    return limit.rlim_cur == RLIM_INFINITY ? 0 : limit.rlim_cur;
+}
+
+static void applyHeapLimit(uint32_t megabytes) {
+    if (!megabytes) return;
+    rlimit limit;
+    if (getrlimit(RLIMIT_DATA, &limit)) throw std::runtime_error("Cannot inspect allocation limit");
+    rlim_t requested = uint64_t(megabytes) * 1024 * 1024;
+    if (limit.rlim_cur != RLIM_INFINITY) requested = std::min(requested, limit.rlim_cur);
+    if (limit.rlim_max != RLIM_INFINITY) requested = std::min(requested, limit.rlim_max);
+    limit.rlim_cur = requested;
+    if (setrlimit(RLIMIT_DATA, &limit)) throw std::runtime_error("Cannot apply heap allocation limit");
 }
 
 static std::string jsonString(const std::string& value) {
@@ -216,6 +304,16 @@ public:
              << ",\n  \"query_vertices\": " << query.getVerticesCount()
              << ",\n  \"query_arcs\": " << query.getEdgesCount()
              << ",\n  \"candidate_mode\": " << jsonString(parameters.lazy_candidates ? "lazy" : "eager")
+             << ",\n  \"forward_check_enabled\": " << (parameters.forward_check ? "true" : "false")
+             << ",\n  \"hall_check_enabled\": " << (parameters.hall_check ? "true" : "false")
+             << ",\n  \"arc_check_enabled\": " << (parameters.arc_check ? "true" : "false")
+             << ",\n  \"failure_cache_capacity\": " << parameters.failure_cache
+             << ",\n  \"filter_budget\": " << parameters.filter_budget
+             << ",\n  \"scheduler\": " << jsonString(parameters.stealing ? "steal" : "shared")
+             << ",\n  \"graph_storage\": " << jsonString(parameters.mmap_graph ? "mmap" : "memory")
+             << ",\n  \"incoming_mode\": " << jsonString(parameters.scan_incoming ? "scan" : "memory")
+             << ",\n  \"workspace_bytes\": " << uint64_t(parameters.workspace_mb) * 1024 * 1024
+             << ",\n  \"heap_limit_bytes\": " << heapLimitBytes()
              << ",\n  \"intersection_order\": " << jsonString(parameters.lazy_candidates ? (parameters.smallest_first ? "size" : "query") : "eager_native")
              << ",\n  \"edge_index_in_memory\": " << (data.hasEdgeIndex() ? "true" : "false")
              << ",\n  \"requested_threads\": " << parameters.threads
@@ -283,6 +381,20 @@ public:
             row("Số đỉnh truy vấn", query_.getVerticesCount(), "đỉnh");
             row("Số cạnh truy vấn", query_.getEdgesCount(), "cạnh");
             row("Chế độ ứng viên", parameters.lazy_candidates ? "lazy" : "eager");
+            row("Forward checking", parameters.forward_check ? "on" : "off");
+            row("Hall checking", parameters.hall_check ? "on" : "off");
+            row("Arc checking", parameters.arc_check ? "on" : "off");
+            row("Dung lượng failure cache", parameters.failure_cache, "mục/worker");
+            row("Ngân sách filter", parameters.filter_budget, "bước/prefix");
+            row("Scheduler", parameters.stealing ? "steal" : "shared");
+            row("Lưu trữ graph", parameters.mmap_graph ? "mmap" : "memory");
+            row("Chế độ incoming", parameters.scan_incoming ? "scan" : "memory");
+            row("Ngân sách mảng làm việc", uint64_t(parameters.workspace_mb) * 1024 * 1024, "byte");
+            row("Giới hạn heap thực tế", heapLimitBytes(), "byte");
+            row("Ước lượng mảng graph trong RAM", data_.residentGraphBytes(), "byte");
+            row("Dung lượng incoming CSR", data_.incomingIndexBytes(), "byte");
+            row("Số lần chuyển sang scan ứng viên", enumeration.candidate_scan_fallbacks_, "lần");
+            row("Bộ nhớ failure cache", enumeration.pruning_stats_.failure_bytes, "byte");
             row("Số luồng", parameters.lazy_candidates ? enumeration.worker_threads_used_ : 1, "luồng");
             row("Giới hạn kết quả", parameters.count_limit ? std::to_string(*parameters.count_limit) : "Không giới hạn", "ánh xạ");
             row("Giới hạn thời gian", parameters.time_limit ? std::to_string(*parameters.time_limit) : "Không giới hạn", "giây");
@@ -293,10 +405,31 @@ public:
             row("Số ánh xạ ghi ra đĩa", 0, "ánh xạ");
             row("Phạm vi thời gian truy vấn", "Chuẩn bị query và liệt kê/đếm; không gồm nạp graph hay ghi CSV cuối");
             row("Số trạng thái DFS (states)", enumeration.state_count_, "trạng thái");
+            row("Số phép giao ứng viên", enumeration.intersection_count_, "phép giao");
+            row("Số lần tái sử dụng ứng viên", enumeration.candidate_cache_hits_, "lần");
+            row("Bộ đệm ứng viên cao nhất", enumeration.peak_candidate_buffer_bytes_, "byte");
+            row("Số kiểm tra forward", enumeration.forward_checks_, "lần");
+            row("Số prefix bị forward loại", enumeration.forward_pruned_, "prefix");
+            row("Số ứng viên xét khi forward", enumeration.forward_candidate_visits_, "ứng viên");
+            row("Số phép giao forward", enumeration.forward_intersections_, "phép giao");
+            row("Số cache hit forward", enumeration.forward_cache_hits_, "lần");
+            row("Số failure cache hit", enumeration.pruning_stats_.failure_hits, "lần");
+            row("Số mục failure đã lưu", enumeration.pruning_stats_.failure_inserts, "mục");
+            row("Số lần xóa failure cache", enumeration.pruning_stats_.failure_resets, "lần");
+            row("Failure cache cao nhất", enumeration.pruning_stats_.peak_failure_entries, "mục");
+            row("Số kiểm tra Hall", enumeration.pruning_stats_.hall_checks, "lần");
+            row("Số prefix bị Hall loại", enumeration.pruning_stats_.hall_pruned, "prefix");
+            row("Số kiểm tra arc", enumeration.pruning_stats_.arc_checks, "lần");
+            row("Số prefix bị arc loại", enumeration.pruning_stats_.arc_pruned, "prefix");
+            row("Số lần hết ngân sách filter", enumeration.pruning_stats_.budget_skips, "lần");
+            row("Số giá trị domain cao nhất", enumeration.pruning_stats_.peak_domain_values, "giá trị");
+            row("Số task lấy từ worker khác", enumeration.stolen_tasks_, "task");
+            row("Thời gian chờ hàng đợi cộng dồn", enumeration.queue_wait_ns_, "ns");
             row("Tỷ lệ states/matches", enumeration.emb_count_
                 ? double(enumeration.state_count_) / enumeration.emb_count_ : 0.0);
             row("Thời gian nạp dữ liệu", loading, "giây");
             row("Thời gian truy vấn", enumeration.query_time_, "giây");
+            row("Thời gian liệt kê", enumeration.enumeration_time_, "giây");
             row("Thời gian trước khi hoàn tất file", wall, "giây");
             row("Phạm vi wall_seconds", "Đến sau finish: đóng và công bố file; chưa gồm cập nhật ô thời gian, fsync hoặc hủy graph");
             out_ << csvString("Tổng thời gian chạy") << ",\"";
@@ -327,6 +460,27 @@ public:
                  << ",\n    \"peak_queued_tasks\": " << enumeration.peak_queued_tasks_
                  << ",\n    \"result_batches\": " << enumeration.result_batches_
                  << ",\n    \"candidate_computations\": " << (parameters.lazy_candidates ? std::to_string(enumeration.candidate_computations_) : "null")
+                 << ",\n    \"forward_checks\": " << enumeration.forward_checks_
+                 << ",\n    \"forward_pruned_prefixes\": " << enumeration.forward_pruned_
+                 << ",\n    \"forward_candidate_visits\": " << enumeration.forward_candidate_visits_
+                 << ",\n    \"forward_intersections\": " << enumeration.forward_intersections_
+                 << ",\n    \"forward_cache_hits\": " << enumeration.forward_cache_hits_
+                 << ",\n    \"failure_cache_hits\": " << enumeration.pruning_stats_.failure_hits
+                 << ",\n    \"failure_cache_inserts\": " << enumeration.pruning_stats_.failure_inserts
+                 << ",\n    \"failure_cache_resets\": " << enumeration.pruning_stats_.failure_resets
+                 << ",\n    \"peak_failure_entries\": " << enumeration.pruning_stats_.peak_failure_entries
+                 << ",\n    \"hall_checks\": " << enumeration.pruning_stats_.hall_checks
+                 << ",\n    \"hall_pruned_prefixes\": " << enumeration.pruning_stats_.hall_pruned
+                 << ",\n    \"arc_checks\": " << enumeration.pruning_stats_.arc_checks
+                 << ",\n    \"arc_pruned_prefixes\": " << enumeration.pruning_stats_.arc_pruned
+                 << ",\n    \"filter_budget_skips\": " << enumeration.pruning_stats_.budget_skips
+                 << ",\n    \"peak_domain_values\": " << enumeration.pruning_stats_.peak_domain_values
+                 << ",\n    \"stolen_tasks\": " << enumeration.stolen_tasks_
+                 << ",\n    \"queue_wait_ns\": " << enumeration.queue_wait_ns_
+                 << ",\n    \"graph_owned_array_bytes\": " << data_.residentGraphBytes()
+                 << ",\n    \"incoming_index_bytes\": " << data_.incomingIndexBytes()
+                 << ",\n    \"candidate_scan_fallbacks\": " << enumeration.candidate_scan_fallbacks_
+                 << ",\n    \"failure_cache_bytes\": " << enumeration.pruning_stats_.failure_bytes
                  << ",\n    \"candidate_cache_hits\": " << (parameters.lazy_candidates ? std::to_string(enumeration.candidate_cache_hits_) : "null")
                  << ",\n    \"candidate_shared_hits\": " << (parameters.lazy_candidates ? std::to_string(enumeration.candidate_shared_hits_) : "null")
                  << ",\n    \"candidate_intersections\": " << (parameters.lazy_candidates ? std::to_string(enumeration.intersection_count_) : "null")
@@ -358,6 +512,7 @@ public:
 int main(int argc, char** argv) {
     try {
         Parameters parameters = parseArgs(argc, argv);
+        applyHeapLimit(parameters.heap_limit_mb);
         const fs::path output = parameters.output.empty() ? defaultOutput(parameters.data, parameters.summary_only) : fs::path(parameters.output);
         if (fs::exists(output) || fs::exists(output.string() + ".part"))
             throw std::runtime_error("Result file already exists: " + output.string());
@@ -369,7 +524,16 @@ int main(int argc, char** argv) {
         std::cout << "Candidate mode: " << (parameters.lazy_candidates ? "lazy CSR" : "eager relations/tries") << '\n';
         Graph data(HOMOMORPHISM == 0 && !parameters.lazy_candidates, !parameters.lazy_candidates),
               query(HOMOMORPHISM == 0 && !parameters.lazy_candidates, false);
-        data.loadGraphFromFile(parameters.data);
+        if (parameters.storage == "auto" && parameters.lazy_candidates) {
+            std::ifstream probe(parameters.data, std::ios::binary);
+            char magic[8]{};
+            probe.read(magic, sizeof(magic));
+            parameters.mmap_graph = std::string(magic, sizeof(magic)) == "TRIFCSR1";
+        }
+        parameters.scan_incoming = parameters.lazy_candidates && parameters.scan_incoming;
+        data.useIncomingScan(parameters.scan_incoming);
+        if (parameters.mmap_graph) data.loadBinaryCSR(parameters.data, true);
+        else data.loadGraphFromFile(parameters.data);
         if (parameters.query.empty()) query.loadDefaultQuery();
         else query.loadGraphFromFile(parameters.query);
         if (query.getVerticesCount() >= MAX_QUERY_SIZE)
@@ -382,6 +546,7 @@ int main(int argc, char** argv) {
         ResultFile result(output, parameters, data, query);
         SubgraphEnum enumeration(&data);
         enumeration.worker_threads = parameters.lazy_candidates ? parameters.threads : 1;
+        enumeration.candidate_workspace_bytes = uint64_t(parameters.workspace_mb) * 1024 * 1024;
         enumeration.split_threshold = parameters.split_threshold;
         enumeration.result_buffer_rows = parameters.result_buffer_rows;
         if (!parameters.summary_only) {
@@ -392,6 +557,12 @@ int main(int argc, char** argv) {
         }
         enumeration.use_lazy_candidates = parameters.lazy_candidates;
         enumeration.smallest_intersection_first = parameters.smallest_first;
+        enumeration.enable_forward_check = parameters.forward_check;
+        enumeration.enable_hall_check = parameters.hall_check;
+        enumeration.enable_arc_check = parameters.arc_check;
+        enumeration.failure_cache_capacity = parameters.failure_cache;
+        enumeration.filter_budget = parameters.filter_budget;
+        enumeration.work_stealing = parameters.stealing;
         enumeration.enable_successor_equivalence = parameters.successor_equivalence;
         std::cout << "Output mode: " << (parameters.summary_only ? "summary CSV (no mappings)" : "full mapping JSON") << '\n';
         std::cout << "Start Querying" << std::endl;
@@ -421,6 +592,9 @@ int main(int argc, char** argv) {
                       (parameters.count_limit && enumeration.emb_count_ >= *parameters.count_limit ? "count_limit_reached" : "completed")) << '\n'
                   << "Result file: " << fs::absolute(output).string() << std::endl;
         return 0;
+    } catch (const std::bad_alloc&) {
+        std::cerr << "Error: allocation failed or heap limit reached; no completed result was published" << std::endl;
+        return 1;
     } catch (const std::exception& error) {
         std::cerr << "Error: " << error.what() << std::endl;
         return 1;

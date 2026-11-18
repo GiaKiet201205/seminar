@@ -42,6 +42,9 @@ if(BUILD_TESTING)
     add_executable(parallel_core_test tests/parallel_core.cpp)
     target_link_libraries(parallel_core_test trifmatch_core)
     add_test(NAME parallel_core COMMAND parallel_core_test)
+    add_executable(lazy_pruner_core_test tests/lazy_pruner_core.cpp)
+    target_link_libraries(lazy_pruner_core_test trifmatch_core)
+    add_test(NAME lazy_pruner_core COMMAND lazy_pruner_core_test)
     set_tests_properties(parallel_core PROPERTIES TIMEOUT 30)
     add_executable(lazy_candidates_test tests/lazy_candidates_core.cpp src/lazy_candidates.cpp)
     target_link_libraries(lazy_candidates_test graph utility)
@@ -59,6 +62,9 @@ if(BUILD_TESTING)
             add_test(NAME resource_profile
                 COMMAND ${PYTHON3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_resource_profile.py)
         endif()
+        add_test(NAME low_memory
+            COMMAND ${PYTHON3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_low_memory.py $<TARGET_FILE:main.o>)
+        set_tests_properties(low_memory PROPERTIES TIMEOUT 90)
         add_test(NAME combined_validation_report
             COMMAND ${PYTHON3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_validation_report.py
                     $<TARGET_FILE:main.o> $<TARGET_FILE:graph_convert> $<TARGET_FILE:cycle3_audit>)
@@ -72,6 +78,9 @@ if(BUILD_TESTING)
         set_tests_properties(parallel_matching PROPERTIES TIMEOUT 90)
         add_test(NAME lazy_matching
             COMMAND ${PYTHON3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_lazy_matching.py $<TARGET_FILE:main.o>)
+        add_test(NAME lazy_forward_check
+            COMMAND ${PYTHON3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_forward_check.py $<TARGET_FILE:main.o>)
+        set_tests_properties(lazy_forward_check PROPERTIES TIMEOUT 90)
         add_test(NAME directed_matching_eager
             COMMAND ${PYTHON3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_directed.py $<TARGET_FILE:main.o> eager)
         add_test(NAME successor_equivalence

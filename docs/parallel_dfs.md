@@ -1,7 +1,7 @@
 # Root-partitioned parallel DFS
 
-The default CLI candidate mode is `lazy`, with `--threads auto` selecting the
-hardware concurrency reported by the system. The C++ API defaults to one worker
+The default CLI candidate mode is `lazy`, with one worker. Explicit `--threads auto`
+selects hardware concurrency. The C++ API defaults to one worker
 unless `worker_threads` is set. Eager relation/trie execution remains sequential;
 explicitly requesting more than one thread with eager is rejected.
 
@@ -15,7 +15,7 @@ mode, more than four workers and `--no-binary-cache`. Explicit `--threads 1`
 through `4` remain available; `auto` selects four. Summary output remains the
 default; explicit matches output streams to disk as usual.
 
-The build uses two compiler jobs. After building, the wrapper sets a 6 GiB
+The wrapper now defaults to one compiler job; `--build-jobs` can change it. After building, the wrapper sets a 6 GiB
 per-process virtual-address-space soft limit inherited by conversion and matching
 (or preserves a stricter existing limit). This leaves nominal headroom on an
 8 GB machine but is not an aggregate system RAM limit or a guarantee for every
@@ -40,13 +40,15 @@ CPU. See [cycle3 validation](cycle3_validation.md) for the measured Pokec run.
 - Termination requires no remaining roots, no queued tasks, and no in-flight
   producers. An empty queue alone does not mean the search is finished.
 
-This is a central task queue with work donation, rather than per-worker deque
-stealing. A single root with a large subtree can therefore use several workers.
+The default is a central task queue with work donation. Explicit `--scheduler steal`
+uses per-worker deques under a shared mutex, with local LIFO and remote FIFO
+claims. A single root with a large subtree can use several workers in either mode.
 
 ## Ownership and correctness
 
 CSR data, labels, original IDs, the query and the selected order are shared.
-Incoming CSR is prepared before worker launch. Each worker owns its candidate
+Explicit incoming-mode memory prepares incoming CSR before worker launch; the
+default incoming-mode scan uses shared weak topology and validates arc directions. Each worker owns its candidate
 cache, scratch buffer, embedding, used-vertex bitmap, successor-equivalence state
 and output buffer. Intersection diagnostic counters are thread-local.
 
@@ -58,7 +60,7 @@ including a bidirectional square whose equivalent roles cross root partitions.
 
 ## Buffered result output
 
-`--result-buffer-rows` defaults to 4096 rows per worker. Each worker buffers dense
+`--result-buffer-rows` defaults to 256 rows per worker. Each worker buffers dense
 query-vertex-ordered rows, converts original IDs and formats a JSON chunk outside
 the file lock. Only appending the whole chunk, its separator and its row count
 requires the write mutex. One final `.json` is produced through the existing

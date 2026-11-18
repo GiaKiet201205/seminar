@@ -40,7 +40,8 @@ def prepare_cache(source, output=None, force=False, converter=None):
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(target.name + f'.converting-{os.getpid()}')
     try:
-        subprocess.run([str(converter or ROOT / 'build' / 'graph' / 'graph_convert'), str(source), str(temporary)], check=True)
+        command = list(converter) if isinstance(converter, (list, tuple)) else [str(converter or ROOT / 'build' / 'graph' / 'graph_convert')]
+        subprocess.run([*command, str(source), str(temporary)], check=True)
         # Do not publish a cache if its source changed during conversion.
         current = source.stat()
         if (current.st_size, current.st_mtime_ns) != (signature['size'], signature['mtime_ns']):

@@ -100,6 +100,11 @@ bool SubgraphEnum::matchWithoutConnectedPlan(Graph* query_graph, std::optional<u
     tasks_created_ = tasks_processed_ = tasks_completed_ = tasks_split_ = peak_queued_tasks_ = result_batches_ = 0;
     candidate_computations_ = candidate_cache_hits_ = candidate_shared_hits_ = 0;
     peak_candidate_buffer_bytes_ = intersection_count_ = 0;
+    forward_checks_ = forward_pruned_ = forward_candidate_visits_ = 0;
+    forward_intersections_ = forward_cache_hits_ = 0;
+    pruning_stats_ = {};
+    candidate_scan_fallbacks_ = 0;
+    stolen_tasks_ = queue_wait_ns_ = 0;
     equivalence_groups_ = 0;
     equivalence_pruned_prefixes_ = equivalence_expanded_matches_ = 0;
     compressed_ = compressed_neq_ = 0;

@@ -339,7 +339,7 @@ void Graph::storeComparessedGraph(const std::string& degree_path, const std::str
         uint32_t count = outgoing_offsets_[u + 1] - outgoing_offsets_[u];
         degrees.write(reinterpret_cast<const char*>(&count), sizeof(count));
     }
-    arcs.write(reinterpret_cast<const char*>(outgoing_neighbors_.data()), edges_count_ * sizeof(Vertex));
+    arcs.write(reinterpret_cast<const char*>(outgoingData()), edges_count_ * sizeof(Vertex));
     labels.write(reinterpret_cast<const char*>(labels_), vertices_count_ * sizeof(Label));
     if (!degrees || !arcs || !labels) throw std::runtime_error("Cannot write directed compressed graph");
 }
@@ -373,16 +373,17 @@ void Graph::buildEdgeIndex() {
 }
 
 void Graph::buildIncomingIndex() {
+    if (scan_incoming_) return;
     if (!incoming_offsets_.empty()) return;
     incoming_offsets_.assign(size_t(vertices_count_) + 1, 0);
-    for (Vertex v : outgoing_neighbors_) ++incoming_offsets_[v + 1];
+    for (uint32_t j = 0; j < edges_count_; ++j) ++incoming_offsets_[outgoingData()[j] + 1];
     for (Vertex u = 0; u < vertices_count_; ++u)
         incoming_offsets_[u + 1] += incoming_offsets_[u];
     incoming_neighbors_.resize(edges_count_);
     auto positions = incoming_offsets_;
     for (Vertex u = 0; u < vertices_count_; ++u)
         for (uint32_t j = outgoing_offsets_[u]; j < outgoing_offsets_[u + 1]; ++j) {
-            Vertex v = outgoing_neighbors_[j];
+            Vertex v = outgoingData()[j];
             incoming_neighbors_[positions[v]++] = u;
         }
 }

@@ -27,8 +27,17 @@ private:
     std::vector<std::vector<Vertex>> outgoing_;
     std::vector<uint32_t> outgoing_offsets_;
     std::vector<Vertex> outgoing_neighbors_;
+    void* mapped_file_ = nullptr;
+    size_t mapped_bytes_ = 0;
+    const Vertex* mapped_outgoing_ = nullptr;
+    bool mapped_topology_ = false;
+    void releaseMapping();
+    const Vertex* outgoingData() const {
+        return mapped_outgoing_ ? mapped_outgoing_ : outgoing_neighbors_.data();
+    }
     std::vector<uint32_t> incoming_offsets_;
     std::vector<Vertex> incoming_neighbors_;
+    bool scan_incoming_ = false;
     std::vector<uint64_t> original_ids_;
     std::string input_format_ = "graph";
     uint32_t* reverse_index_offsets_;
@@ -76,7 +85,7 @@ public:
 
     ~Graph() {
         delete[] offsets_;
-        delete[] neighbors_;
+        if (!mapped_topology_) delete[] neighbors_;
         delete[] labels_;
         delete[] reverse_index_offsets_;
         delete[] reverse_index_;
@@ -87,11 +96,12 @@ public:
         delete edge_index_;
         delete[] labels_offsets_;
         delete[] nlf_;
+        releaseMapping();
     }
 
 public:
     void loadGraphFromFile(const std::string& file_path);
-    void loadBinaryCSR(const std::string& file_path);
+    void loadBinaryCSR(const std::string& file_path, bool mapped = false);
     void storeBinaryCSR(const std::string& file_path) const;
     void loadDefaultQuery();
     uint64_t getOriginalVertexId(Vertex id) const {
@@ -99,12 +109,27 @@ public:
     }
     const std::string& getInputFormat() const { return input_format_; }
     void buildIncomingIndex();
+    void useIncomingScan(bool enabled) { scan_incoming_ = enabled; }
+    bool incomingIsScan() const { return scan_incoming_; }
+    uint64_t residentGraphBytes() const {
+        return uint64_t(vertices_count_) * (sizeof(Label) + sizeof(Vertex)) +
+               uint64_t(vertices_count_ + 1) * sizeof(uint32_t) * 2 +
+               uint64_t(labels_count_ + 1) * sizeof(uint32_t) +
+               original_ids_.capacity() * sizeof(uint64_t) +
+               outgoing_neighbors_.capacity() * sizeof(Vertex) +
+               (mapped_topology_ ? 0 : uint64_t(offsets_[vertices_count_]) * sizeof(Vertex)) +
+               incoming_offsets_.capacity() * sizeof(uint32_t) + incoming_neighbors_.capacity() * sizeof(Vertex);
+    }
+    uint64_t incomingIndexBytes() const {
+        return incoming_offsets_.capacity() * sizeof(uint32_t) + incoming_neighbors_.capacity() * sizeof(Vertex);
+    }
     bool hasEdgeIndex() const { return edge_index_ != nullptr; }
     const Vertex* getOutgoingNeighbors(Vertex id, uint32_t& count) const {
         count = outgoing_offsets_[id + 1] - outgoing_offsets_[id];
-        return count ? outgoing_neighbors_.data() + outgoing_offsets_[id] : nullptr;
+        return count ? outgoingData() + outgoing_offsets_[id] : nullptr;
     }
     const Vertex* getIncomingNeighbors(Vertex id, uint32_t& count) const {
+        if (scan_incoming_) return getVertexNeighbors(id, count);
         count = incoming_offsets_[id + 1] - incoming_offsets_[id];
         return count ? incoming_neighbors_.data() + incoming_offsets_[id] : nullptr;
     }
@@ -181,8 +206,9 @@ public:
 
     // True only for the arc u -> v. Vertex IDs are never swapped.
     bool checkEdgeExistence(Vertex u, Vertex v) const {
-        return std::binary_search(outgoing_neighbors_.begin() + outgoing_offsets_[u],
-                                  outgoing_neighbors_.begin() + outgoing_offsets_[u + 1], v);
+        if (outgoing_offsets_[u] == outgoing_offsets_[u + 1]) return false;
+        return std::binary_search(outgoingData() + outgoing_offsets_[u],
+                                  outgoingData() + outgoing_offsets_[u + 1], v);
     }
 
     bool checkEdgeExistence(Vertex u, Vertex v, Label u_label) const {

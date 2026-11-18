@@ -18,6 +18,11 @@ void SubgraphEnum::matchLazy(Graph* query, std::optional<uint64_t> count_limit,
     equivalence_pruned_prefixes_ = equivalence_expanded_matches_ = 0;
     candidate_computations_ = candidate_cache_hits_ = candidate_shared_hits_ = 0;
     peak_candidate_buffer_bytes_ = 0;
+    forward_checks_ = forward_pruned_ = forward_candidate_visits_ = 0;
+    forward_intersections_ = forward_cache_hits_ = 0;
+    pruning_stats_ = {};
+    candidate_scan_fallbacks_ = 0;
+    stolen_tasks_ = queue_wait_ns_ = 0;
     query_time_ = enumeration_time_ = preprocessing_time_ = ordering_time_ = order_adjust_time_ = 0;
     peak_memory_ = 0;
     matches_.clear();

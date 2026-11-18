@@ -1,5 +1,6 @@
 set(FILE_SRC
         lazy_candidates.cpp
+        lazy_pruner.cpp
         lazy_enumeration.cpp
         parallel_enumeration.cpp
         preprocessor.cpp
