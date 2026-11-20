@@ -131,7 +131,7 @@ void CandidatesHistoryStack::append_history(Vertex v, TrieEncoder* encoder, vect
 
 #if FAILING_SET==1
             uint32_t can_s = candidates_stack[suc_depth].size();
-            if(can_s > 1 && candidates_stack[suc_depth][can_s-1].second==candidates_stack[suc_depth][can_s-2].second){ // 
+            if(can_s > 1 && candidates_stack[suc_depth][can_s-1].second==candidates_stack[suc_depth][can_s-2].second){ //
                 failing_set_stack[suc_depth].push_back(*(failing_set_stack[suc_depth].rbegin()));
             }else{
                 failing_set_stack[suc_depth].push_back(*(failing_set_stack[suc_depth].rbegin()) | *(failing_set_stack[cur_depth_].rbegin()));
@@ -142,9 +142,6 @@ void CandidatesHistoryStack::append_history(Vertex v, TrieEncoder* encoder, vect
         }
     }
 }
-
-
-
 
 void CandidatesHistoryStack::reorder_searching_candidates(vector<Vertex>& ordered_cans, Vertex* cans, uint32_t cans_count, TrieEncoder* encoder, vector<vector<pair<Vertex*, uint32_t>>>& candidates_stack){
     vector<uint32_t> card_vec;
@@ -190,7 +187,6 @@ void CandidatesHistoryStack::reorder_searching_candidates(vector<Vertex>& ordere
     }
 }
 
-
 void CandidatesHistoryStack::reorder_searching_init(Vertex* cans, uint32_t cans_count, TrieEncoder* encoder){
     for(int x=0;x<cans_count;++x){
         Vertex v = cans[x];
@@ -204,7 +200,6 @@ void CandidatesHistoryStack::reorder_searching_init(Vertex* cans, uint32_t cans_
     }
 }
 
-
 void CandidatesHistoryStack::append_history_reorded_strict(Vertex v, uint32_t offset, vector<vector<pair<Vertex*, uint32_t>>>& candidates_stack, vector<vector<bitset<MAX_QUERY_SIZE>>>& failing_set_stack){
     history_root_vertices_.push_back(v);
     history_failing_set_.push_back(bitset<MAX_QUERY_SIZE>());
@@ -214,7 +209,7 @@ void CandidatesHistoryStack::append_history_reorded_strict(Vertex v, uint32_t of
 
 #if FAILING_SET==1
         uint32_t can_s = candidates_stack[suc_depth].size();
-        if(can_s > 1 && candidates_stack[suc_depth][can_s-1].second==candidates_stack[suc_depth][can_s-2].second){ // 
+        if(can_s > 1 && candidates_stack[suc_depth][can_s-1].second==candidates_stack[suc_depth][can_s-2].second){ //
             failing_set_stack[suc_depth].push_back(*(failing_set_stack[suc_depth].rbegin()));
         }else{
             failing_set_stack[suc_depth].push_back(*(failing_set_stack[suc_depth].rbegin()) | *(failing_set_stack[cur_depth_].rbegin()));

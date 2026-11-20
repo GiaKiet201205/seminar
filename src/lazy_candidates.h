@@ -23,6 +23,7 @@ class LazyCandidates {
         CandidateView cached_view, active_view;
         std::vector<Vertex> storage;
         std::vector<CandidateView> operands;
+        std::vector<std::shared_ptr<const std::vector<Vertex>>> pins;
     };
     Graph* data_;
     const Graph* query_;

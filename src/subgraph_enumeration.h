@@ -6,7 +6,6 @@
 #include "../graph/graph.h"
 #include "../configuration/config.h"
 #include "preprocessor.h"
-// #include "encoder.h"
 #include "trie_encoder.h"
 #include "query_plan_generator.h"
 
@@ -14,7 +13,6 @@
 #include "containment_filter.h"
 
 #include "successor_equivalent_cache.h"
-#include "subtree_reducer.h"
 #include "lazy_pruner.h"
 
 #if PRINT_MEM_INFO == 1
@@ -37,7 +35,6 @@ void thread_get_mem_info(float& peak_memory, bool& stop);
 enum LeafStateType{
     CD_STATE, FD_STATE, FAILINGSET_STATE
 };
-
 
 class SubgraphEnum{
 public:
@@ -76,7 +73,8 @@ public:
     bool use_lazy_candidates = true;
     bool smallest_intersection_first = true;
     bool enable_forward_check = false;
-    bool enable_hall_check = false, enable_arc_check = false;
+    bool enable_hall_check = false, enable_arc_check = false, enable_containment_check = false;
+    uint32_t arc_max_depth = 3, dfs_variables_ = 0;
     uint32_t failure_cache_capacity = 0, filter_budget = 8192;
     LazyPruningStats pruning_stats_;
     bool work_stealing = false;
@@ -115,7 +113,7 @@ private:
     void emitMatch(const std::vector<Vertex>& mapping);
     bool recordMatch();
     SuccessorEquivalentCache* equivalence_cache_ = nullptr;
-    
+
     vector<bitset<MAX_QUERY_SIZE>> ancestors_depth_;
     vector<vector<uint32_t>> successor_neighbors_in_depth_;
     vector<vector<uint32_t>> predecessor_neighbors_in_depth_;
@@ -128,25 +126,11 @@ private:
     Vertex* visited_query_depth_;
     bool* find_matches_;
 
-    // to be removed
-    // vector<vector<vector<Vertex>>> candidates_stack_;
-    // vector<vector<Vertex>> searching_candidates_;
-    // vector<FailingSet> search_failing_set_recorder_;
-    bitset<MAX_QUERY_SIZE> full_descendent_; // for extended subtree reduction
     vector<vector<bitset<MAX_QUERY_SIZE>>> parent_failing_set_map_;
-    // Vertex* candidates_offset_;
-    // vector<Vertex> embedding_depth_;
-    // Vertex* visited_query_depth_;
-    // bool* find_matches_;
-
-
     bitset<MAX_QUERY_SIZE> check_neighbor_conflict_;
-    unordered_set<Vertex> neighbor_candidates_;
     vector<vector<vector<Vertex>>> unmatched_group;
     vector<vector<vector<Vertex>>> matched_group;
     vector<Vertex> conflict_checking_order;
-
-    vector<vector<vector<Vertex>>> successor_with_same_label_;
 
     bool check_conflict(uint32_t cur_depth);
     bool find_conflict(uint32_t cur_depth, uint32_t depth);
@@ -155,7 +139,7 @@ private:
     unordered_map<Vertex, Vertex> reverse_match_;
     vector<vector<bitset<MAX_QUERY_SIZE>>> failing_set_stack_;
     vector<uint32_t> conflict_vec_;
-    
+
     void runLazyWorkers(Graph* query, bool homo);
     void matchLazy(Graph* query, std::optional<uint64_t> count_limit,
                    std::optional<uint32_t> time_limit, bool homo = false);
@@ -165,5 +149,4 @@ private:
 
     void order_adjustment();
 
-    void debug_print(int depth);
 };

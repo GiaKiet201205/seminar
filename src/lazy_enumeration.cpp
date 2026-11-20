@@ -21,6 +21,7 @@ void SubgraphEnum::matchLazy(Graph* query, std::optional<uint64_t> count_limit,
     forward_checks_ = forward_pruned_ = forward_candidate_visits_ = 0;
     forward_intersections_ = forward_cache_hits_ = 0;
     pruning_stats_ = {};
+    dfs_variables_ = 0;
     candidate_scan_fallbacks_ = 0;
     stolen_tasks_ = queue_wait_ns_ = 0;
     query_time_ = enumeration_time_ = preprocessing_time_ = ordering_time_ = order_adjust_time_ = 0;
@@ -51,6 +52,10 @@ void SubgraphEnum::matchLazy(Graph* query, std::optional<uint64_t> count_limit,
         selected[best] = true;
         order_index_[best] = depth;
         order_.push_back(best);
+    }
+    if (enable_successor_equivalence) {
+        SuccessorEquivalentCache::groupTwins(query, order_);
+        for (uint32_t d = 1; d <= n; ++d) order_index_[order_[d]] = d;
     }
     ordering_time_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - ordering_start).count();
     bool impossible = !homo && (n > data_graph_->getVerticesCount() ||

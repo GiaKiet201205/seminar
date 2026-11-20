@@ -7,7 +7,6 @@ double query_plan_generator::ordering_time_;
 double query_plan_generator::traversal_time_;
 double query_plan_generator::nd_time_;
 
-
 void query_plan_generator::generate_query_plan_for_test(Graph *query_graph, std::vector<uint32_t> &order) {
     uint32_t query_vertices_num = query_graph->getVerticesCount();
     uint32_t core_vertices_num = query_graph->get2CoreSize();
@@ -177,10 +176,6 @@ void query_plan_generator::generate_query_plan_with_nd(Graph *query_graph, catal
     end = std::chrono::high_resolution_clock::now();
     traversal_time_ = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
     ordering_time_ = nd_time_ + traversal_time_;
-    // nd_interface::print_nd_tree(1, 2, k12_tree);
-    // nd_interface::print_nd_tree(2, 3, k23_tree);
-    // nd_interface::print_nd_tree(3, 4, k34_tree);
-    // print_density_tree(density_tree);
     print_vertex_orders(query_graph, vertex_orders, node_orders);
 }
 
@@ -466,7 +461,6 @@ void query_plan_generator::traversal_node(Graph *query_graph, catalog *storage, 
         }
     }
 
-
     if (vertex_order.empty()) {
         uint32_t min_relation_size = std::numeric_limits<uint32_t>::max();
         uint32_t max_degree_sum = 0;
@@ -631,24 +625,6 @@ void query_plan_generator::print_vertex_orders(Graph *query_graph, std::vector<s
 
         std::vector<uint32_t> bn_cnt_list;
         uint32_t utility_value = query_plan_utility_value(query_graph, vertex_orders[i], bn_cnt_list);
-        // printf("query plan %d: utility value %d\n", i, utility_value);
-        // printf("\tvertex order: ");
-        // for (auto u : vertex_orders[i]) {
-        //     printf("%3d ", u);
-        // }
-        // printf("\n");
-        // printf("\tbn:           ");
-        // for (auto cnt : bn_cnt_list) {
-        //     printf("%3d ", cnt);
-        // }
-        // printf("\n");
-        // if (!node_orders.empty()) {
-        //     printf("\tnode order: ");
-        //     for (auto u : node_orders[i]) {
-        //         printf("%3d ", u);
-        //     }
-        //     printf("\n");
-        // }
 
         if (utility_value > max_utility_value) {
             selected_vertex_order.clear();
@@ -658,7 +634,6 @@ void query_plan_generator::print_vertex_orders(Graph *query_graph, std::vector<s
         }
     }
 
-    // printf("selected vertex order id %d\n", selected_vertex_order_id);
     vertex_orders.swap(selected_vertex_order);
 }
 

@@ -59,5 +59,4 @@ private:
     static void print_metrics();
 };
 
-
 #endif //SUBGRAPHMATCHING_QUERY_PLAN_GENERATOR_H

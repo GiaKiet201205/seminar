@@ -1,6 +1,7 @@
 #include "subgraph_enumeration.h"
 #include "lazy_candidates.h"
 #include "parallel_work_queue.h"
+#include "checked_count.h"
 #include <atomic>
 #include <exception>
 #include <limits>
@@ -41,9 +42,11 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
     const auto prepare_start = std::chrono::steady_clock::now();
     std::vector<std::unique_ptr<Worker>> workers;
     workers.reserve(threads);
-    SuccessorEquivalentCache equivalence_plan(order_, query, data_graph_, enable_successor_equivalence);
+    SuccessorEquivalentCache equivalence_plan(order_, query, data_graph_, enable_successor_equivalence, true);
     LazyPruningOptions pruning{enable_forward_check, enable_hall_check, enable_arc_check,
                                failure_cache_capacity, filter_budget};
+    pruning.arc_max_depth = arc_max_depth;
+    pruning.containment = enable_containment_check;
     uint64_t worker_workspace = candidate_workspace_bytes / threads;
     uint64_t dfs_workspace = pruning.enabled() ? worker_workspace / 2 : worker_workspace;
     pruning.workspace_bytes = worker_workspace - dfs_workspace;
@@ -58,6 +61,11 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
             worker->pruner.reset(new LazyPruner(query, data_graph_, order_, smallest_intersection_first, homo, pruning));
     }
     worker_threads_used_ = threads;
+    dfs_variables_ = 0;
+    for (uint32_t d = 1; d <= n; ++d) {
+        ++dfs_variables_;
+        d = equivalence_plan.blockEnd(d);
+    }
     equivalence_groups_ = workers.front()->equivalence.groupCount();
     compressed_ = workers.front()->equivalence.compressedVertices();
     std::cout << "Worker threads: " << threads << ", result buffer rows/worker: " << result_buffer_rows << '\n'
@@ -100,19 +108,10 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
     // Reserve whole batches atomically, so finite limits cannot be exceeded.
     auto reserve_rows = [&](size_t requested) -> size_t {
         if (failed.load()) return 0;
-        if (!count_limit_) {
-            reserved.fetch_add(requested, std::memory_order_relaxed);
-            return requested;
-        }
-        uint64_t current = reserved.load(std::memory_order_relaxed);
-        while (current < *count_limit_) {
-            uint64_t take = std::min<uint64_t>(requested, *count_limit_ - current);
-            if (reserved.compare_exchange_weak(current, current + take)) {
-                if (current + take == *count_limit_) stop(StopReason::count);
-                return take;
-            }
-        }
-        return 0;
+        uint64_t take = reserveMatchCount(reserved, requested, count_limit_);
+        if (count_limit_ && reserved.load(std::memory_order_relaxed) >= *count_limit_)
+            stop(StopReason::count);
+        return take;
     };
     auto run_worker = [&](uint32_t id) {
         Worker& worker = *workers[id];
@@ -172,15 +171,63 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
                 [&](uint32_t depth, uint32_t begin, uint32_t requested_end) {
             if (cancelled()) return false;
             if (depth > n) return worker.equivalence.expand(worker.embedding, emit, cancelled);
+            // Keep original candidate indices for donated ranges. Reduced
+            // lookahead domains filter membership without changing those indices.
+            std::vector<Vertex> reduced = worker.pruner ? worker.pruner->takeDomain(depth) : std::vector<Vertex>{};
+            auto retained = [&](Vertex v) {
+                return reduced.empty() || std::binary_search(reduced.begin(),reduced.end(),v);
+            };
             Vertex u = order_[depth];
             CandidateView view = worker.candidates.prepare(depth, worker.embedding);
             uint32_t end = requested_end == std::numeric_limits<uint32_t>::max() ? view.count : requested_end;
             if (begin > end || end > view.count) throw std::logic_error("Invalid donated DFS candidate range");
+            const uint32_t block_end = worker.equivalence.blockEnd(depth);
+            if (block_end > depth) {
+                // One DFS variable is a sorted k-subset (multiset for homomorphisms).
+                // Stream its values; never store the combinatorial domain.
+                std::function<bool(uint32_t,uint32_t)> subsets = [&](uint32_t slot, uint32_t first) {
+                    if (cancelled()) return false;
+                    if (slot > block_end) {
+                        return forward_check(block_end)
+                            ? search(block_end + 1, 0, std::numeric_limits<uint32_t>::max()) : !cancelled();
+                    }
+                    for (uint32_t i = first; i < (slot == depth ? end : view.count); ++i) {
+                        if (slot == depth && threads > 1 && (i - first) % 64 == 0)
+                            while (queue.donate(worker.embedding,depth,i,end,split_threshold,id)) {}
+                        if (cancelled()) return false;
+                        if (!homo && view.count - i < block_end - slot + 1) break;
+                        Vertex v = view.values[i];
+                        if (!retained(v)) continue;
+                        ++worker.states;
+                        if ((!view.exact && !worker.candidates.accepts(depth,v,worker.embedding)) ||
+                            (!homo && (worker.used[v] || data_graph_->getVertexDegree(v) < query->getVertexDegree(u))) ||
+                            (query->checkEdgeExistence(u,u) && !data_graph_->checkEdgeExistence(v,v))) continue;
+                        bool valid = true;
+                        for (uint32_t d = depth; d < slot; ++d) {
+                            if ((query->checkEdgeExistence(order_[d],order_[slot]) &&
+                                 !data_graph_->checkEdgeExistence(worker.embedding[d],v)) ||
+                                (query->checkEdgeExistence(order_[slot],order_[d]) &&
+                                 !data_graph_->checkEdgeExistence(v,worker.embedding[d]))) { valid = false; break; }
+                        }
+                        if (!valid) continue;
+                        worker.embedding[slot] = v;
+                        if (!homo) worker.used[v] = true;
+                        bool proceed = subsets(slot + 1, homo ? i : i + 1);
+                        if (!homo) worker.used[v] = false;
+                        if (!proceed) return false;
+                    }
+                    return true;
+                };
+                bool proceed = subsets(depth,begin);
+                worker.candidates.release(depth);
+                return proceed;
+            }
             for (uint32_t i = begin; i < end; ++i) {
                 if (cancelled()) { worker.candidates.release(depth); return false; }
                 if (threads > 1 && ((i - begin) % 64 == 0))
                     while (queue.donate(worker.embedding, depth, i, end, split_threshold, id)) {}
                 Vertex v = view.values[i];
+                if (!retained(v)) continue;
                 ++worker.states;
                 if (!view.exact && !worker.candidates.accepts(depth, v, worker.embedding)) continue;
                 if (!homo && (worker.used[v] || data_graph_->getVertexDegree(v) < query->getVertexDegree(u))) continue;
@@ -213,6 +260,7 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
                 } finish{queue};
                 ++worker.processed;
                 worker.candidates.releaseAll();
+                if (worker.pruner) worker.pruner->discardDomains();
                 for (size_t i = 0; i < task.prefix.size(); ++i) {
                     worker.embedding[i + 1] = task.prefix[i];
                     if (!homo) worker.used[task.prefix[i]] = true;
@@ -282,7 +330,9 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
             ADD_PRUNING_STAT(hall_checks); ADD_PRUNING_STAT(hall_pruned);
             ADD_PRUNING_STAT(arc_checks); ADD_PRUNING_STAT(arc_pruned); ADD_PRUNING_STAT(budget_skips);
             ADD_PRUNING_STAT(peak_domain_values); ADD_PRUNING_STAT(peak_failure_entries);
-            ADD_PRUNING_STAT(failure_bytes);
+            ADD_PRUNING_STAT(failure_bytes); ADD_PRUNING_STAT(empty_domain_pruned);
+            ADD_PRUNING_STAT(arc_values_removed); ADD_PRUNING_STAT(containment_values_removed);
+            ADD_PRUNING_STAT(containment_checks); ADD_PRUNING_STAT(containment_pruned);
 #undef ADD_PRUNING_STAT
             const auto& lookahead = worker->pruner->candidates;
             candidate_scan_fallbacks_ += lookahead.scan_fallbacks;

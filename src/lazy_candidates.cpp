@@ -64,6 +64,7 @@ CandidateView LazyCandidates::prepare(uint32_t depth, const std::vector<Vertex>&
             return frame.active_view = ancestor.active_view;
         }
     }
+    frame.pins.clear();
     ++computations;
     auto& operands = frame.operands;
     operands.clear();
@@ -78,7 +79,9 @@ CandidateView LazyCandidates::prepare(uint32_t depth, const std::vector<Vertex>&
         Vertex parent = embedding[dependency.first];
         uint32_t count;
         if (dependency.second & 1) {
+            auto pin = data_->pinOutgoing(parent);
             const Vertex* values = data_->getOutgoingNeighbors(parent, count);
+            if (pin) { values = pin->data(); frame.pins.push_back(std::move(pin)); }
             operands.push_back({values, count});
         }
         if (dependency.second & 2) {

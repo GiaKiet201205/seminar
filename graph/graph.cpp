@@ -398,3 +398,46 @@ void Graph::buildCoreTable() {
         }
     }
 }
+
+void Graph::setCSRBufferBytes(uint64_t bytes) {
+    std::lock_guard<std::mutex> lock(pool_mutex_);
+    for (const auto& row : pool_lru_)
+        if (row.values.use_count() > 1) throw std::runtime_error("Cannot resize pinned CSR pool");
+    pool_index_.clear(); pool_lru_.clear();
+    pool_budget_ = bytes;
+    pool_bytes_ = pool_peak_ = pool_hits_ = pool_misses_ = pool_evictions_ = 0;
+}
+
+std::shared_ptr<const std::vector<Vertex>> Graph::pinOutgoing(Vertex id) const {
+    if (!mapped_outgoing_ || !pool_budget_) return {};
+    std::lock_guard<std::mutex> lock(pool_mutex_);
+    auto found = pool_index_.find(id);
+    if (found != pool_index_.end()) {
+        ++pool_hits_;
+        pool_lru_.splice(pool_lru_.begin(),pool_lru_,found->second);
+        return found->second->values;
+    }
+    ++pool_misses_;
+    uint64_t count = outgoing_offsets_[id+1] - outgoing_offsets_[id];
+    // Charge payload plus conservative per-row container/allocation overhead.
+    constexpr uint64_t overhead = 256;
+    uint64_t bytes = count * sizeof(Vertex) + overhead;
+    if (!count || bytes > pool_budget_) return {};
+    while (pool_bytes_ + bytes > pool_budget_) {
+        auto victim = pool_lru_.end();
+        for (auto it = pool_lru_.end(); it != pool_lru_.begin();) {
+            --it;
+            if (it->values.use_count() == 1) { victim = it; break; }
+        }
+        if (victim == pool_lru_.end()) return {}; // borrow stable mmap instead
+        pool_bytes_ -= victim->values->size() * sizeof(Vertex) + overhead;
+        pool_index_.erase(victim->id); pool_lru_.erase(victim); ++pool_evictions_;
+    }
+    auto values = std::make_shared<const std::vector<Vertex>>(
+        mapped_outgoing_ + outgoing_offsets_[id], mapped_outgoing_ + outgoing_offsets_[id+1]);
+    pool_lru_.push_front({id,values});
+    try { pool_index_.emplace(id,pool_lru_.begin()); }
+    catch (...) { pool_lru_.pop_front(); throw; }
+    pool_bytes_ += bytes; pool_peak_ = std::max(pool_peak_,pool_bytes_);
+    return values;
+}

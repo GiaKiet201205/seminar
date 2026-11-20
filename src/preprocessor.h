@@ -1,7 +1,6 @@
 #ifndef SUBGRAPHMATCHING_PREPROCESSOR_H
 #define SUBGRAPHMATCHING_PREPROCESSOR_H
 
-
 #include <cstdint>
 #include <unordered_set>
 #include "../graph/graph.h"
@@ -45,8 +44,6 @@ private:
 
     uint32_t multi_semi_join(vector<edge_relation*>& relations, vector<uint32_t>& keys);
 
-    // void debug(catalog *storage);
-
 public:
     preprocessor() : vertices_count_(0), non_core_vertices_count_(0), degeneracy_ordering_(nullptr), vertices_index_(nullptr),
                      non_core_vertices_parent_(nullptr), non_core_vertices_children_(nullptr), non_core_vertices_children_offset_(nullptr) {}
@@ -66,6 +63,5 @@ public:
 
     void print_metrics();
 };
-
 
 #endif //SUBGRAPHMATCHING_PREPROCESSOR_H

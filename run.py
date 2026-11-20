@@ -14,6 +14,7 @@ def data_argument(arguments):
                      '--time-limit', '-t', '--successor-equivalence', '--forward-check', '--hall-check',
                      '--arc-check', '--failure-cache', '--filter-budget', '--scheduler', '--graph-storage',
                      '--incoming-mode', '--workspace-mb', '--heap-limit-mb',
+                     '--csr-buffer-mb', '--arc-max-depth', '--containment-check',
                      '--candidate-mode', '--intersection-order', '--threads', '--split-threshold', '--result-buffer-rows'}
     index = 0
     while index < len(arguments):

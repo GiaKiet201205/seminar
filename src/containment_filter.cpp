@@ -7,7 +7,7 @@ ContainmentFilter::ContainmentFilter(Graph* query_graph, Graph* data_graph, vect
     encoder_ = encoder;
 
     query_vertex_count_ = query_graph_->getVerticesCount();
-    
+
     history_.resize(query_vertex_count_+2);
     history_root_vertices_.resize(query_vertex_count_+2);
     empty_record_offset_.resize(query_vertex_count_+2);
@@ -17,7 +17,7 @@ ContainmentFilter::ContainmentFilter(Graph* query_graph, Graph* data_graph, vect
     successors_with_same_labels_.resize(query_vertex_count_+2);
     history_max_search_depth.resize(query_vertex_count_+2);
     ancestors_depth_ = ancestors_depth;
-    
+
     failing_set_recorder_.resize(query_vertex_count_+2);
     successor_offset_map_.resize(query_vertex_count_+2);
 
@@ -101,7 +101,7 @@ ContainmentFilter::ContainmentFilter(Graph* query_graph, Graph* data_graph, vect
 bool ContainmentFilter::validate_containment_for_homo(uint32_t depth, vector<vector<pair<Vertex*, uint32_t>>>& candidates_stack, Vertex root, CandidatesHistoryStack& recorder){
     for(auto offset : recorder.validate_completion_offset_){
         bool contained = true;
-        
+
         Vertex history_root = recorder.history_root_vertices_[offset];
         int suc_offset = 0;
         vector<pair<Vertex*, uint32_t>>& history = recorder.history_candidates_[offset];
@@ -123,14 +123,10 @@ bool ContainmentFilter::validate_containment_for_homo(uint32_t depth, vector<vec
 }
 
 bool ContainmentFilter::validate_exclusion_containment(uint32_t depth, vector<vector<pair<Vertex*, uint32_t>>>& candidates_stack, Vertex root, CandidatesHistoryStack& recorder){
-    // for(int offset=0;offset<recorder.history_root_vertices_.size();++offset){ // int i=0;i<failing_set_recorder_[depth].size();++i
-    //     if(recorder.history_conflict_sources_[offset].any() == true || recorder.validation_marker_[offset] == 0){
-    //         continue;
-    //     }
     for(auto offset : recorder.validate_exclusion_offsets_){
-        
+
         bool contained = true;
-        
+
         Vertex history_root = recorder.history_root_vertices_[offset];
         int suc_offset = 0;
         vector<pair<Vertex*, uint32_t>>& history = recorder.history_candidates_[offset];
@@ -150,7 +146,6 @@ bool ContainmentFilter::validate_exclusion_containment(uint32_t depth, vector<ve
     }
     return false;
 }
-
 
 #if DEBUG==1
 bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vector<pair<Vertex*, uint32_t>>>& candidates_stack, Vertex root, CandidatesHistoryStack& recorder, vector<Vertex>& embedding_depth){
@@ -189,7 +184,6 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
                     if(validate_vector_element_existence(history[suc_offset].first, history[suc_offset].second, root) == true){
                         for(auto d_v : preprocessed_depth_intersection[d][depth].second){
                             if(candidates_stack[d_v].empty()){
-                                // candidates_containment_check.insert(d_v);
                                 if((explored_depth & ancestors_depth_[d_v]).any() == false){
                                     continue;
                                 }
@@ -198,7 +192,6 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
                                     break;
                                 }
                             }else{
-                                // containment_check.insert(d_v);
                                 if((explored_depth & ancestors_depth_[d_v]).any() == false){
                                     continue;
                                 }
@@ -214,9 +207,6 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
                                         }
                                     }
                                 }
-                                // if(contained == false){
-                                //     break;
-                                // }
                             }
                         }
                     }else{
@@ -239,7 +229,6 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
                 pair<Vertex*, uint32_t>& p = *(candidates_stack[d].rbegin());
                 if(candidates_stack[d].empty() == true){
                     for(auto d_v : preprocessed_depth_intersection[d][depth].first){
-                        // connection_check.insert(embedding_depth[d_v]);
                         if(data_graph_->checkEdgeExistence(root, embedding_depth[d_v]) == false){
                             contained = false;
                             break;
@@ -247,7 +236,6 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
                     }
                     for(auto d_v : preprocessed_depth_intersection[d][depth].second){
                         if(candidates_stack[d_v].empty()){
-                            // candidates_containment_check.insert(d_v);
                             if((explored_depth & ancestors_depth_[d_v]).any() == false){
                                 continue;
                             }
@@ -256,7 +244,6 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
                                 break;
                             }
                         }else{
-                            // containment_check.insert(d_v);
                             if((explored_depth & ancestors_depth_[d_v]).any() == false){
                                 continue;
                             }
@@ -272,16 +259,12 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
                                     }
                                 }
                             }
-                            // if(contained == false){
-                            //     break;
-                            // }
                         }
                     }
                 }else if(validate_vector_element_existence(p.first, p.second, history_root) == true){
                     if(validate_vector_element_existence(p.first, p.second, root) == true){
                         for(auto d_v : preprocessed_depth_intersection[d][depth].second){
                             if(candidates_stack[d_v].empty()){
-                                // candidates_containment_check.insert(d_v);
                                 if((explored_depth & ancestors_depth_[d_v]).any() == false){
                                     continue;
                                 }
@@ -290,7 +273,6 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
                                     break;
                                 }
                             }else{
-                                // containment_check.insert(d_v);
                                 if((explored_depth & ancestors_depth_[d_v]).any() == false){
                                     continue;
                                 }
@@ -306,9 +288,6 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
                                         }
                                     }
                                 }
-                                // if(contained == false){
-                                //     break;
-                                // }
                             }
                         }
                     }else{
@@ -323,14 +302,11 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
 
         }
 
-
 #else
         if(contained == true){
-            // unordered_set<Label> neighbor_check_label;
             unordered_set<uint32_t> candidates_containment_check;
             unordered_set<Vertex> connection_check;
             unordered_set<int> containment_check;
-            // suc_offset = 0;
             bitset<MAX_QUERY_SIZE> fs = recorder.history_failing_set_[offset];
             bitset<MAX_QUERY_SIZE> explored_depth = fs & mask_[depth];
             int max_depth = order_.size()-1;
@@ -348,15 +324,8 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
                 if(validate_vector_element_existence(p.first, p.second, history_root) == true){
                     // validate_vector_element_existence(history[suc_offset].first, history[suc_offset].second, root)
                     if(validate_vector_element_existence(history[suc_offset_map[d]].first, history[suc_offset_map[d]].second, root) == true){
-                        // for(auto d_v : preprocessed_depth_intersection[d][depth].first){
-                        //     connection_check.insert(embedding_depth[d_v]);
-                        // }
                         for(auto d_v : preprocessed_depth_intersection[d][depth].second){
-                            // if(d_v>max_depth){
-                            //     continue;
-                            // }
                             if(candidates_stack[d_v].empty()){
-                                // neighbor_check_label.insert(query_graph_->getVertexLabel(order_[d_v]));
                                 candidates_containment_check.insert(d_v);
                             }else{
                                 containment_check.insert(d_v);
@@ -367,7 +336,6 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
                         break;
                     }
                 }
-                // suc_offset++;
             }
             if(contained == false){
                 continue;
@@ -385,11 +353,7 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
                         connection_check.insert(embedding_depth[d_v]);
                     }
                     for(auto d_v : preprocessed_depth_intersection[d][depth].second){
-                        // if(d_v>max_depth){
-                        //     continue;
-                        // }
                         if(candidates_stack[d_v].empty()){
-                            // neighbor_check_label.insert(query_graph_->getVertexLabel(order_[d_v]));
                             candidates_containment_check.insert(d_v);
                         }else{
                             containment_check.insert(d_v);
@@ -397,15 +361,8 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
                     }
                 }else if(validate_vector_element_existence(p.first, p.second, history_root) == true){
                     if(validate_vector_element_existence(p.first, p.second, root) == true){
-                        // for(auto d_v : preprocessed_depth_intersection[d][depth].first){
-                        //     connection_check.insert(embedding_depth[d_v]);
-                        // }
                         for(auto d_v : preprocessed_depth_intersection[d][depth].second){
-                            // if(d_v>max_depth){
-                            //     continue;
-                            // }
                             if(candidates_stack[d_v].empty()){
-                                // neighbor_check_label.insert(query_graph_->getVertexLabel(order_[d_v]));
                                 candidates_containment_check.insert(d_v);
                             }else{
                                 containment_check.insert(d_v);
@@ -417,14 +374,10 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
                     }
                 }
             }
-            
+
             // start validation
             if(contained == true){
                 for(auto d : candidates_containment_check){
-                    // if((explored_depth & ancestors_depth_[d]).any() == false){
-                    //     continue;
-                    // }
-
                     if(encoder_->validate_neighbor_containment(d, root, history_root) == false){
                         contained = false;
                         break;
@@ -441,9 +394,6 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
             }
             if(contained == true){
                 for(auto& d : containment_check){
-                    // if((explored_depth & ancestors_depth_[d]).any() == false){
-                    //     continue;
-                    // }
                     pair<Vertex*, uint32_t>& p = *(candidates_stack[d].rbegin());
                     Vertex* cans = p.first;
                     Vertex v;
@@ -456,13 +406,6 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
                                     contained = false;
                                     break;
                                 }
-                                // for(auto pred_depth : predecessor_depth_[d]){
-                                //     if(d > depth){
-                                //         contained = false;
-                                //         break;
-                                //     }
-                                // }
-
                             }
                             if(data_graph_->checkEdgeExistence(v, root) == false){
                                 contained = false;
@@ -493,7 +436,6 @@ bool ContainmentFilter::validate_complete_containment(uint32_t depth, vector<vec
 }
 #endif
 
-
 bool ContainmentFilter::validate_vector_containment_strict(Vertex* vec1, int32_t size1, Vertex* vec2, int32_t size2){
     if(size1<size2){
         return false;
@@ -514,7 +456,6 @@ bool ContainmentFilter::validate_vector_containment_strict(Vertex* vec1, int32_t
     }
     return true;
 }
-
 
 bool ContainmentFilter::validate_vector_containment_relaxed(const Vertex* vec1, int32_t vec1_size, const Vertex* vec2, int32_t vec2_size, Vertex r1, Vertex r2){
     if(vec1_size<vec2_size-1){
@@ -543,7 +484,7 @@ bool ContainmentFilter::validate_vector_containment_relaxed(const Vertex* vec1, 
             ++i;
         }
     }
-    
+
     if(j<vec2_size){
         if(vec2[j] == r1){
             ++j;
@@ -594,7 +535,7 @@ bool ContainmentFilter::validate_vector_containment_relaxed_full(Vertex* vec1, i
             ++i;
         }
     }
-    
+
     if(j<size2){
         if(vec2[j] == r1 || vec2[j] == r2){
             ++j;

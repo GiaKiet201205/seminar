@@ -32,7 +32,7 @@ public:
     vector<unordered_map<Vertex, pair<Vertex*, uint32_t>>> candidates_set_depth;
     vector<Vertex> first_successor_depth_;
     TrieEncoder(catalog* storage, vector<Vertex>& order, vector<Vertex>& order_index, Graph* query_graph, Graph* data_graph, vector<vector<uint32_t>>& successor_depth);
-    
+
     void get_candidates(uint32_t u_depth, vector<Vertex>& result);
     bool validate_neighbor_containment(uint32_t cur_depth, Vertex root1, Vertex root2);
     unordered_map<Vertex, pair<Vertex*, uint32_t>>* get_candidates_map(uint32_t u_depth);

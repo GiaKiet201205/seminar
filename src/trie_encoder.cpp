@@ -156,53 +156,8 @@ bool TrieEncoder::validate_neighbor_containment(uint32_t cur_depth, Vertex root1
 Vertex* TrieEncoder::get_edge_candidate(uint32_t src_depth, uint32_t dst_depth, Vertex src_v, uint32_t& count){
     auto& p = candidate_edges[src_depth][dst_depth]->offset_map[src_v];
     count = p.second;
-    // if(count == 0){
-    //     uint32_t nbrs_count;
-    //     cout<<"remove:"<<src_depth<<":"<<src_v<<endl;
-    //     const Vertex* nbrs = query_graph_->getVertexNeighbors(order_[src_depth], nbrs_count);
-    //     for(int i=0;i<count;++i){
-    //         Vertex u_n = nbrs[i];
-    //         uint32_t depth_n = order_index_[u_n];
-    //         if(depth_n>src_depth){
-    //             candidate_edges[src_depth][depth_n]->remove_candidate(src_depth, src_v, data_graph_);
-    //         }else{
-    //             candidate_edges[depth_n][src_depth]->remove_candidate(depth_n, src_v, data_graph_);
-    //         }
-    //     }
-    // }
     return p.first;
 }
-
-// void TrieEncoder::get_joint_candidate(uint32_t suc_depth, uint32_t dst_depth, Vertex src_v, vector<Vertex>& result){
-//     uint32_t count;
-//     const Vertex* v_neighbors = data_graph_->getVertexNeighbors(src_v, count);
-//     if(suc_depth != 0){
-//         unordered_map<Vertex, pair<Vertex*, uint32_t>>& offset_map = candidate_edges[dst_depth][suc_depth]->offset_map;
-//         for(int i=0;i<count;++i){
-//             Vertex v_n = v_neighbors[i];
-//             if(offset_map.find(v_n) != offset_map.end()){
-//                 result.push_back(v_n);
-//             }
-//         }
-//     }else{
-//         if(candidates_set_depth[dst_depth].size() == 0){
-//             // construct
-//             uint32_t count;
-//             const Vertex* nbrs = query_graph_->getVertexNeighbors(order_[dst_depth], count);
-//             int pred_depth = order_index_[nbrs[0]];
-//             Vertex* children = candidate_edges[pred_depth][dst_depth]->children_;
-//             for(uint32_t i=0;i<candidate_edges[pred_depth][dst_depth]->size_;++i){
-//                 candidates_set_depth[dst_depth].insert(children[i]);
-//             }
-//         }
-//         for(int i=0;i<count;++i){
-//             Vertex v_n = v_neighbors[i];
-//             if(candidates_set_depth[dst_depth].find(v_n) != candidates_set_depth[dst_depth].end()){
-//                 result.push_back(v_n);
-//             }
-//         }
-//     }
-// }
 
 TrieEncoder::~TrieEncoder(){
     for(int i=0;i<candidate_edges.size();++i){

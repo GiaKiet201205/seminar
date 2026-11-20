@@ -313,10 +313,9 @@ void preprocessor::eliminate_dangling_tuples(catalog *storage) {
     auto start = std::chrono::high_resolution_clock::now();
     multi_join_index1 = new bool [data_graph_->getVerticesCount()];
     multi_join_index2 = new bool [data_graph_->getVerticesCount()];
-    
+
     for(int k=0;k<2;++k){
         for(Vertex u=0; u<query_graph_->getVerticesCount(); ++u){
-            // uint32_t u = degeneracy_ordering_[i];
             if(vertices_index_[u] < non_core_vertices_count_){
                 continue;
             }
@@ -348,130 +347,22 @@ void preprocessor::eliminate_dangling_tuples(catalog *storage) {
                 edge_relation* r = get_key_position_in_relation(u, w, storage, lkp);
                 vector<edge_relation*> edge_relations = {r};
                 vector<uint32_t> relation_keys = {lkp};
-                // cout<<u<<":"<<w<<":"<<i<<":"<<non_core_vertices_count_<<endl;
                 storage->num_candidates_[u] = multi_semi_join(edge_relations, relation_keys);
             }
         }
 
-        // for (Vertex u=0;u<query_graph_->getVerticesCount();++u) {
-        //     uint32_t u_nbrs_cnt;
-        //     const uint32_t* u_nbrs = query_graph_->getVertexNeighbors(u, u_nbrs_cnt);
-
-        //     // Remove era along the order of neighbor sets.
-        //     vector<edge_relation*> edge_relations;
-        //     vector<uint32_t> relation_keys;
-        //     for (int j = 0; j < static_cast<int>(u_nbrs_cnt); ++j) {
-        //         uint32_t v = u_nbrs[j];
-
-        //         uint32_t lkp;
-        //         edge_relation* l_relation = get_key_position_in_relation(u, v, storage, lkp);
-
-        //         edge_relations.push_back(l_relation);
-        //         relation_keys.push_back(lkp);
-        //     }
-
-        //     storage->num_candidates_[u] = multi_semi_join(edge_relations, relation_keys);
-        // }
     }
 
-    // for(Vertex u=0;u<query_graph_->getVerticesCount();++u){
-    //     uint32_t u_nbrs_cnt;
-    //     const uint32_t* u_nbrs = query_graph_->getVertexNeighbors(u, u_nbrs_cnt);
-    //     for(int i=0;i<u_nbrs_cnt;++i){
-    //         Vertex u_n = u_nbrs[i];
-    //         uint32_t lkp;
-    //         edge_relation* l_relation = get_key_position_in_relation(u, u_n, storage, lkp);
-    //         if(debug(l_relation) == true){
-    //             cout<<"cc:"<<u<<":"<<u_n<<endl;
-    //             exit(0);
-    //         }
-    //     }
-    // }
-    // for(int k=0;k<3;++k){
-    //     for (uint32_t i = non_core_vertices_count_; i < vertices_count_; ++i) {
-    //         uint32_t u = degeneracy_ordering_[i];
-    //         uint32_t u_nbrs_cnt;
-    //         const uint32_t* u_nbrs = query_graph_->getVertexNeighbors(u, u_nbrs_cnt);
-
-    //         // Remove era along the order of neighbor sets.
-    //         vector<edge_relation*> edge_relations;
-    //         vector<uint32_t> relation_keys;
-    //         for (int j = 0; j < static_cast<int>(u_nbrs_cnt); ++j) {
-    //             uint32_t v = u_nbrs[j];
-
-    //             uint32_t lkp;
-    //             edge_relation* l_relation = get_key_position_in_relation(u, v, storage, lkp);
-    //             // if(k == 0){
-    //             //     if(debug(l_relation) == true){
-    //             //         cout<<u<<":"<<v<<endl;
-    //             //         exit(0);
-    //             //     }
-    //             // }
-    //             edge_relations.push_back(l_relation);
-    //             relation_keys.push_back(lkp);
-    //         }
-
-    //         storage->num_candidates_[u] = multi_semi_join(edge_relations, relation_keys);
-    //         // for(Vertex u_t=0;u_t<query_graph_->getVerticesCount();++u_t){
-    //         //     uint32_t u_nbrs_cnt;
-    //         //     const uint32_t* u_nbrs = query_graph_->getVertexNeighbors(u_t, u_nbrs_cnt);
-    //         //     for(int i=0;i<u_nbrs_cnt;++i){
-    //         //         Vertex u_n = u_nbrs[i];
-    //         //         uint32_t lkp;
-    //         //         edge_relation* l_relation = get_key_position_in_relation(u_t, u_n, storage, lkp);
-    //         //         if(debug(l_relation) == true){
-    //         //             cout<<u<<"cc:"<<u_t<<":"<<u_n<<endl;
-    //         //             exit(0);
-    //         //         }
-    //         //     }
-    //         // }
-    //     }
-    // }
-
-    // for(Vertex u=0;u<query_graph_->getVerticesCount();++u){
-    //     uint32_t u_nbrs_cnt;
-    //     const uint32_t* u_nbrs = query_graph_->getVertexNeighbors(u, u_nbrs_cnt);
-    //     cout<<"vertices:"<<u<<":"<<storage->num_candidates_[u]<<endl;
-    //     for(int i=0;i<u_nbrs_cnt;++i){
-    //         Vertex u_n = u_nbrs[i];
-    //         if(u_n > u){
-    //             uint32_t lkp;
-    //             edge_relation* l_relation = get_key_position_in_relation(u, u_n, storage, lkp);
-    //             cout<<"edges:"<<u<<"-"<<u_n<<":"<<l_relation->size_<<endl;
-    //         }
-    //     }
-    // }
     auto end = std::chrono::high_resolution_clock::now();
     bottom_up_core_semi_join_time_ = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
 
     top_down_core_semi_join_time_ = 0;
 #endif
 
-
-    
-
     semi_join_time_ = bottom_up_non_core_semi_join_time_ + bottom_up_core_semi_join_time_ + top_down_non_core_semi_join_time_
             + top_down_core_semi_join_time_;
-    
-}
 
-// void preprocessor::debug(catalog *storage){
-//     Vertex u = 19;
-//     uint32_t u_nbrs_cnt;
-//     const uint32_t* u_nbrs = query_graph_->getVertexNeighbors(u, u_nbrs_cnt);
-//     for(int i=0;i<u_nbrs_cnt;++i){
-//         Vertex u_n = u_nbrs[i];
-//         uint32_t lkp;
-//         edge_relation* l_relation = get_key_position_in_relation(u, u_n, storage, lkp);
-//         for(int j=0;j<l_relation->size_;++j){
-//             Vertex v = l_relation->edges_[j].vertices_[lkp];
-//             Vertex v_n = l_relation->edges_[j].vertices_[(2-lkp+1)%2];
-//             if(v == 1989){
-//                 cout<<u<<"-"<<u_n<<":"<<v<<"-"<<v_n<<endl;
-//             }
-//         }
-//     }
-// }
+}
 
 uint32_t preprocessor::multi_semi_join(vector<edge_relation*>& relations, vector<uint32_t>& keys){
     // Initialize index.
@@ -504,25 +395,13 @@ uint32_t preprocessor::multi_semi_join(vector<edge_relation*>& relations, vector
                 multi_join_index2[k] = true;
             }
         }
-        
+
         swap(multi_join_index1, multi_join_index2);
         memset(multi_join_index2, 0, sizeof(bool)*data_graph_->getVerticesCount());
         candidate_count = valid_edge_count;
         left_relation->size_ = valid_edge_count;
     }
 
-    // cout<<"internal:"<<endl;
-    // for(int offset=0;offset<relations.size();++offset){
-    //     uint32_t k = keys[offset];
-    //     for(int i=0;i<relations[offset]->size_;++i){
-    //         if(relations[offset]->edges_[i].vertices_[k] == 1172){
-    //             cout<<"contain:1172 by "<<offset<<endl;
-    //             break;
-    //         }
-    //     }
-    // }
-
-    // join reversely
     uint32_t remain_candidate_vertices = 0;
     for(int relation_id = relations.size()-2; relation_id>=0; relation_id--){
         uint32_t valid_edge_count = 0;
@@ -559,17 +438,6 @@ uint32_t preprocessor::multi_semi_join(vector<edge_relation*>& relations, vector
             left_relation->size_ = valid_edge_count;
         }
     }
-    // cout<<"final:"<<endl;
-    // for(int offset=0;offset<relations.size();++offset){
-    //     uint32_t k = keys[offset];
-    //     for(int i=0;i<relations[offset]->size_;++i){
-    //         if(relations[offset]->edges_[i].vertices_[k] == 1172){
-    //             cout<<"contain:1172 by "<<offset<<endl;
-    //             break;
-    //         }
-    //     }
-    // }
-
     return remain_candidate_vertices;
 }
 

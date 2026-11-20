@@ -35,7 +35,7 @@ public:
     vector<pair<vector<uint32_t>, vector<uint32_t>>> unmatched_query_depth_dist_; // first->successors, second->none_successors
 #if DEBUG==1
     vector<pair<vector<Vertex>, vector<Vertex>>> same_label_depth_; // first->successors, second->none_successors;
-    vector<vector<pair<vector<int>, vector<int>>>> preprocessed_depth_intersection; //(the depth v_1 resides, current_depth)==>(first->matched_depth that do not connected u_c, second->unmatched...) 
+    vector<vector<pair<vector<int>, vector<int>>>> preprocessed_depth_intersection; //(the depth v_1 resides, current_depth)==>(first->matched_depth that do not connected u_c, second->unmatched...)
 #endif
     ContainmentFilter(Graph* query_graph_, Graph* data_graph_, vector<vector<uint32_t>>& successors_depth, vector<vector<uint32_t>>& predecessor_depth, vector<Vertex>& search_order, vector<Vertex>& order_index, vector<bitset<MAX_QUERY_SIZE>>& ancestors_depth, TrieEncoder* encoder);
 

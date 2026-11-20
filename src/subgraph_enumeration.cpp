@@ -1,4 +1,5 @@
 #include "subgraph_enumeration.h"
+#include "checked_count.h"
 #include "../utility/computesetintersection.h"
 #include <chrono>
 #include <functional>
@@ -45,8 +46,6 @@ inline float GetMemoryUsage(int pid){
 }
 #endif
 
-
-
 SubgraphEnum::SubgraphEnum(Graph* data_graph){
     data_graph_ = data_graph;
 
@@ -77,7 +76,7 @@ void SubgraphEnum::emitMatch(const std::vector<Vertex>& mapping) {
 bool SubgraphEnum::recordMatch() {
     auto visitor = [&](const std::vector<Vertex>& mapping) {
         if (countLimitReached() || timeExpired()) return false;
-        ++emb_count_;
+        addMatchCount(emb_count_);
         emitMatch(mapping);
 #if PRINT_RESULT == 1
         matches_.push_back(mapping);
@@ -113,6 +112,7 @@ bool SubgraphEnum::matchWithoutConnectedPlan(Graph* query_graph, std::optional<u
     count_limit_ = count_limit;
     emb_count_ = 0;
     uint32_t n = query_graph->getVerticesCount();
+    dfs_variables_ = n;
     std::vector<bool> reached(n, false);
     std::vector<Vertex> pending;
     if (n) { pending.push_back(0); reached[0] = true; }
@@ -147,7 +147,7 @@ bool SubgraphEnum::matchWithoutConnectedPlan(Graph* query_graph, std::optional<u
             timeExpired())
             return;
         if (depth == n) {
-            ++emb_count_;
+            addMatchCount(emb_count_);
             if (on_match) on_match(mapping);
 #if PRINT_RESULT == 1
             std::vector<Vertex> result(1, 0);
@@ -242,29 +242,6 @@ void SubgraphEnum::initialization(){
         sort(successor_neighbors_in_depth_[i].begin(), successor_neighbors_in_depth_[i].end());
     }
 
-    // initialize the marker marks all the unmatched queries having candidates
-    full_descendent_.set();
-    bitset<MAX_QUERY_SIZE> touched_descendent;
-    for(int x=1;x<query_vertex_count+1;x++){
-        Vertex u = order_[x];
-        for(auto suc_u_depth : successor_neighbors_in_depth_[x]){
-            touched_descendent.set(suc_u_depth);
-        }
-        touched_descendent.set(x);
-        bool full_touched = true;
-        for(int d=x;d<=query_vertex_count;++d){
-            if(touched_descendent.test(d) == false){
-                full_touched = false;
-                break;
-            }
-        }
-        if(full_touched == true){
-            break;
-        }else{
-            full_descendent_.reset(x);
-        }
-    }
-
     // intialize the parent map
     query_vertex_count_ = query_graph_->getVerticesCount();
     parent_failing_set_map_.clear();
@@ -327,7 +304,6 @@ void SubgraphEnum::initialization(){
     }
 #endif
 
-
     failing_set_stack_.clear();
     failing_set_stack_.resize(query_vertex_count+1);
     for(int d=1;d<=query_vertex_count;++d){
@@ -364,7 +340,6 @@ void SubgraphEnum::initialization(){
 
 }
 
-
 bool SubgraphEnum::find_conflict(uint32_t cur_depth, uint32_t depth){
     if(depth <= cur_depth){
         Vertex v = embedding_depth_[depth];
@@ -377,16 +352,11 @@ bool SubgraphEnum::find_conflict(uint32_t cur_depth, uint32_t depth){
         }
         conflict_vec_.push_back(depth);
         return false;
-        // reverse_match_[embedding_depth_[depth]] = depth;
-        // return false;
     }
     int count = candidates_stack_[depth].rbegin()->second;
     Vertex* cans = candidates_stack_[depth].rbegin()->first;
     for(int i=0;i<count;++i){
         Vertex v = cans[i];
-        // if(visited_query_depth_[v] > 0){
-        //     continue;
-        // }
         if(used_set_.find(v) == used_set_.end()){
             used_set_.insert(v);
             if(reverse_match_.find(v) == reverse_match_.end() || find_conflict(cur_depth, reverse_match_[v])){
@@ -414,8 +384,6 @@ bool SubgraphEnum::check_conflict(uint32_t cur_depth){
     return true;
 }
 
-
-
 bool validate_correctness(Graph* query_graph, Graph* data_graph, vector<Vertex>& order_index, vector<Vertex>& emb_depth){
     for(Vertex u=0;u<query_graph->getVerticesCount();++u){
         uint32_t nbrs_count;
@@ -432,39 +400,19 @@ bool validate_correctness(Graph* query_graph, Graph* data_graph, vector<Vertex>&
     return true;
 }
 
-void SubgraphEnum::debug_print(int depth){
-    for(int d=depth; d<order_.size();d++){
-        if(candidates_stack_[d].size() > 0){
-            Vertex* can = candidates_stack_[d].rbegin()->first;
-            uint32_t count = candidates_stack_[d].rbegin()->second;
-            cout<<d<<"("<<query_graph_->getVertexLabel(order_[d])<<"):";
-            for(int i=0;i<count;++i){
-                if(visited_query_depth_[can[i]] == 0){
-                    cout<<can[i]<<",";
-                }else{
-                    cout<<can[i]<<"(x),";
-                }
-            }
-            cout<<endl;
-        }
-    }
-}
-
-
 void MDE(Graph *query_graph, vector<Vertex>& order_, catalog *storage) {
-    bool is_isolated[260];
+    std::vector<bool> is_isolated(query_graph->getVerticesCount());
     int query_vertex_number = query_graph->getVerticesCount();
-    // order.resize(query_vertex_number*2);
-    Vertex* order = new Vertex[query_vertex_number*2];
-    bool used[260];
-    bool extendable[260];
+    std::vector<Vertex> order(query_vertex_number);
+    std::vector<bool> used(query_vertex_number);
+    std::vector<bool> extendable(query_vertex_number);
     for (int i = 0; i < query_vertex_number; ++i) {
         extendable[i] = false;
         is_isolated[i] = false;
         used[i] = false;
     }
 
-    uint32_t* candidates_count = new uint32_t[query_vertex_number];
+    std::vector<uint32_t> candidates_count(query_vertex_number);
     for(Vertex u=0;u<query_vertex_number;++u){
         candidates_count[u] = storage->num_candidates_[u];
     }
@@ -513,7 +461,7 @@ void MDE(Graph *query_graph, vector<Vertex>& order_, catalog *storage) {
                 scoreA = ScoreB;
             }
         }
-        if (scoreA == 0) 
+        if (scoreA == 0)
             is_isolated[best] = true;
         assert(extendable[best]);
         extendable[best] = false;
@@ -535,14 +483,11 @@ void MDE(Graph *query_graph, vector<Vertex>& order_, catalog *storage) {
         else tmp[--r] = v;
     }
     assert(l == r);
-    for (int i = 0; i < query_vertex_number;++i) 
+    for (int i = 0; i < query_vertex_number;++i)
         order[i] = tmp[i];
-    // printf("iso: %d\n", r);
-    for (int i = 0; i < query_vertex_number;++i) 
+    for (int i = 0; i < query_vertex_number;++i)
         order_[i] = order[i];
-    delete candidates_count;
 }
-
 
 #if PROACTIVE_CANDIDATE_COMPUTING == 1
 void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::optional<uint64_t> count_limit, std::optional<uint32_t> time_limit){
@@ -626,8 +571,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
     encoder->get_candidates(1, searching_candidates_[1]);
     candidates_stack_[1].push_back({&(searching_candidates_[1][0]), searching_candidates_[1].size()});
 
-    // history_candidates_[1].reorder_searching_init(&(searching_candidates_[1][0]), searching_candidates_[1].size(), encoder);
-
     embedding_depth_.clear();
     embedding_depth_.resize(query_vertex_count_+1);
 
@@ -643,7 +586,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
 
     vector<float> candidate_score;
     Vertex u, v;
-    // Vertex conflicted_query_vertex;
     uint32_t conflicted_depth;
     state_count_ = 0;
     emb_count_ = 0;
@@ -654,7 +596,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
     failing_set_depth.resize(query_vertex_count_+1);
     vector<uint32_t> max_search_depth = vector<uint32_t>(query_vertex_count_+1, 0);
 
-    // bool debug_print=false;
     Vertex* local_candidates = &(searching_candidates_[cur_depth][0]);
     uint32_t local_size = searching_candidates_[cur_depth].size();
     while(true){
@@ -667,7 +608,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
             ){
             if (timeExpired()) goto EXIT;
 
-            // vector<Vertex>& current_candidates = searching_candidates_[cur_depth];
 #if CANDIDATE_REORDER == 1
             local_candidates = &(searching_candidates_[cur_depth][0]);
             local_size = searching_candidates_[cur_depth].size();
@@ -716,7 +656,7 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
                         conflict_source_depth[conflicted_depth].set(cur_depth);
 #endif
                     }
-                    
+
                     // updating the failing set of the parent
                     if(find_matches_[cur_depth] == true){
 #if FAILING_SET == 1
@@ -739,7 +679,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
                     , embedding_depth_
 #endif
                 );
-                // intersection_count_ += successor_neighbors_in_depth_[cur_depth].size();
 
                 // applying containment filtering
 #if CD_EXCLUSION_FILTER==1 || CD_COMPLETE_FILTER == 1
@@ -754,7 +693,7 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
 #if FAILING_SET == 1
                             failing_set_stack_[suc_depth].pop_back();
                             assert(candidates_stack_[suc_depth].size() == failing_set_stack_[suc_depth].size()-1);
-#endif                        
+#endif
                         }
                         max_search_depth[cur_depth-1] = (max_search_depth[cur_depth-1]<max_search_depth[cur_depth]) ? max_search_depth[cur_depth] : max_search_depth[cur_depth-1];
                         continue;
@@ -767,7 +706,7 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
 #if FAILING_SET==1
                             failing_set_stack_[suc_depth].pop_back();
                             assert(candidates_stack_[suc_depth].size() == failing_set_stack_[suc_depth].size()-1);
-#endif                        
+#endif
                         }
 #if PRINT_LEAF_STATE==1
                         leaf_states_counter_[CD_STATE]++;
@@ -778,9 +717,7 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
                 }
 #endif
 
-// #if FAILING_SET==1
                 failing_set_depth[cur_depth].reset();
-// #endif
 
 #if PGHOLE_EMPTYSET == 1
                 bool empty_candidates = false;
@@ -802,12 +739,11 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
 #if FAILING_SET==1
                         failing_set_stack_[suc_depth].pop_back();
                         assert(candidates_stack_[suc_depth].size() == failing_set_stack_[suc_depth].size()-1);
-#endif                    
+#endif
                     }
                     continue;
                 }
 #endif
-
 
                 if(visited_query_depth_[v] > 0){
                     conflicted_depth = visited_query_depth_[v];
@@ -816,7 +752,7 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
 #if FAILING_SET==1
                         failing_set_stack_[suc_depth].pop_back();
                         assert(candidates_stack_[suc_depth].size() == failing_set_stack_[suc_depth].size()-1);
-#endif                    
+#endif
                     }
 #if FAILING_SET==1
                     // belongs to conflict-class
@@ -826,16 +762,13 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
 #endif
 #if CD_EXCLUSION_FILTER==1 || CD_COMPLETE_FILTER == 1
                     conflict_source_depth[conflicted_depth].set(cur_depth);
-#endif               
+#endif
                     continue;
                 }
 
-
 #if PGHOLE_CONFLICT == 1
                 if(check_conflict(cur_depth) == false){
-                    // cout<<"DYM_conflict:";
                     for(auto d : conflict_vec_){
-                        // cout<<d<<", ";
                         if(find_matches_[cur_depth-1] == false){
                             failing_set_depth[cur_depth-1] |= *(failing_set_stack_[d].rbegin());
                         }
@@ -843,14 +776,13 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
                             conflict_source_depth[d].set(1);
                         }
                     }
-                    // cout<<endl;
 
                     for(auto suc_depth : successor_neighbors_in_depth_[cur_depth]){
                         candidates_stack_[suc_depth].pop_back();
 #if FAILING_SET==1
                         failing_set_stack_[suc_depth].pop_back();
                         assert(candidates_stack_[suc_depth].size() == failing_set_stack_[suc_depth].size()-1);
-#endif                    
+#endif
                     }
 #if PRINT_LEAF_STATE==1
                     leaf_states_counter_[FD_STATE] ++;
@@ -858,7 +790,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
                     continue;
                 }
 #endif
-
 
                 if (!sccache.isCanonical(cur_depth, embedding_depth_)) {
                     find_matches_[cur_depth-1] = true;
@@ -872,11 +803,7 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
                 }
                 // start extending
                 visited_query_depth_[v] = cur_depth;
-                // if(debug(cur_depth, &(embedding_depth_[0]), order_)){
-                //     cout<<"search:"<<cur_depth<<":"<<u<<":"<<v<<endl;
-                // }
                 uint32_t next_depth = cur_depth+1;
-                // Vertex next_u = order_[next_depth];
                 candidates_offset_[next_depth] = 0;
                 cur_depth ++;
 #if CANDIDATE_REORDER == 1
@@ -915,11 +842,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
                     searching_candidates_[next_depth] = vector<Vertex>(cans, cans+num_candidates);
                 }
 #else
-                // local_candidates = candidates_stack_[next_depth].rbegin()->first;
-                // local_size = candidates_stack_[next_depth].rbegin()->second;
-                // uint32_t num_candidates = candidates_stack_[next_depth].rbegin()->second;
-                // Vertex* cans = candidates_stack_[next_depth].rbegin()->first;
-                // searching_candidates_[next_depth] = vector<Vertex>(cans, cans+num_candidates);
 #endif
             }
 
@@ -938,9 +860,8 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
             leaf_states_counter_[EMPTYSET] ++;
             leaf_states_depth_[EMPTYSET] += cur_depth;
 #endif
-            // cout<<"emptyset:"<<cur_depth<<":"<<u<<endl;
         }
-#endif 
+#endif
         cur_depth --;
         if(cur_depth == 0){
             break;
@@ -948,8 +869,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
 
         v = embedding_depth_[cur_depth];
         visited_query_depth_[v] = 0;
-        // max_search_depth[cur_depth-1] = (max_search_depth[cur_depth-1]<max_search_depth[cur_depth]) ? max_search_depth[cur_depth] : max_search_depth[cur_depth-1];
-
 
 #if FAILING_SET==1
         find_matches_[cur_depth-1] |= find_matches_[cur_depth];
@@ -966,8 +885,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
 #if CD_EXCLUSION_FILTER==1 || CD_COMPLETE_FILTER == 1
         if(find_matches_[cur_depth] == false){
             *(history_candidates_[cur_depth].history_failing_set_.rbegin()) = failing_set_depth[cur_depth];
-            // *(history_candidates_[cur_depth].history_conflict_sources_.rbegin()) = conflict_source_depth[cur_depth];
-            // *(history_candidates_[cur_depth].validation_marker_.rbegin()) = 1;
             uint32_t cur_offset = candidates_offset_[cur_depth]-1;
             if(conflict_source_depth[cur_depth].any() == false){
                 history_candidates_[cur_depth].validate_exclusion_offsets_.push_back(cur_offset);
@@ -992,9 +909,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
             // filtering the redundant siblings
             candidates_offset_[cur_depth] = candidates_stack_[cur_depth].rbegin()->second;
             failing_set_depth[cur_depth-1] = failing_set_depth[cur_depth];
-            // debug.set(cur_depth);
-
-            // cout<<"filtering set:"<<cur_depth<<":"<<state_count_<<endl;
         }
 #endif
     }
@@ -1006,11 +920,9 @@ EXIT:
     enumeration_time_ = NANOSECTOSEC(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
     query_time_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - match_start).count();
 
-
 #if PRINT_MEM_INFO == 1
     stop_thread = true;
     mem_info_thread.join();
-    // sleep(1);
     float cur_mem = GetMemoryUsage(current_pid);
     peak_memory_ = (peak_memory_ > cur_mem) ? peak_memory_ : cur_mem;
     peak_memory_ -= starting_memory_cost;
@@ -1031,12 +943,7 @@ EXIT:
     storage_ = NULL;
 }
 
-
-
-
-
 #else
-
 
 void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::optional<uint64_t> count_limit, std::optional<uint32_t> time_limit){
     if (use_lazy_candidates) { matchLazy(query_graph, count_limit, time_limit); return; }
@@ -1069,19 +976,8 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
     auto start = std::chrono::high_resolution_clock::now();
     order_ = spectrum[0];
     MDE(query_graph_, order_, storage_);
-    // order_ = {1,0,3,15,5,10,7,11,9,12,14,4,2,6,8,13};
     order_.insert(order_.begin(), 0); // padding
-    // cout<<"original_order:";
-    // for(auto n : order_){
-    //     cout<<n<<", ";
-    // }
-    // cout<<endl;
-    // order_adjustment();
     initialization();
-    // for(auto n : order_){
-    //     cout<<n<<", ";
-    // }
-    // cout<<endl;
     auto end = std::chrono::high_resolution_clock::now();
     order_adjust_time_ = NANOSECTOSEC(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
     query_time_ += order_adjust_time_;
@@ -1091,7 +987,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
     TrieEncoder* encoder = new TrieEncoder(storage_, order_, order_index_, query_graph_, data_graph_, successor_neighbors_in_depth_);
     end = std::chrono::high_resolution_clock::now();
     query_time_ += NANOSECTOSEC(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
-
 
 #if PRINT_LEAF_STATE == 1
     leaf_states_counter_ = vector<uint64_t>(20, 0);
@@ -1111,7 +1006,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
 
     query_vertex_count_ = query_graph_->getVerticesCount();
     data_vertex_count_ = data_graph_->getVerticesCount();
-
 
     searching_candidates_.clear();
     searching_candidates_.resize(query_vertex_count_+1);
@@ -1133,7 +1027,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
 
     vector<float> candidate_score;
     Vertex u, v;
-    // Vertex conflicted_query_vertex;
     uint32_t conflicted_depth;
     state_count_ = 0;
     emb_count_ = 0;
@@ -1141,7 +1034,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
     vector<bitset<MAX_QUERY_SIZE>> failing_set_depth;
     failing_set_depth.resize(query_vertex_count_+1);
 
-    // bool debug_print=false;
     Vertex* intersection_buffer = new Vertex[data_graph_->getGraphMaxDegree()];
     uint32_t intersection_buffer_size = 0;
     Vertex* intersection_buffer_tmp = new Vertex[data_graph_->getGraphMaxDegree()];
@@ -1158,7 +1050,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
             v = current_candidates[offset];
             embedding_depth_[cur_depth] = v;
 
-            // cout<<"searching:"<<cur_depth<<":"<<u<<":"<<v<<":"<<candidates_offset_[cur_depth]<<endl;
 #if FAILING_SET == 1
             failing_set_depth[cur_depth].reset();
 #endif
@@ -1187,7 +1078,7 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
                         failing_set_depth[cur_depth] = ancestors_depth_[cur_depth] | ancestors_depth_[conflicted_depth];
 #endif
                     }
-                    
+
                     // updating the failing set of the parent
                     if(find_matches_[cur_depth] == true){
 #if FAILING_SET == 1
@@ -1198,14 +1089,12 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
                         failing_set_depth[cur_depth-1] |= failing_set_depth[cur_depth];
 #endif
                     }
-                    // cout<<"conflict:"<<cur_depth<<":"<<v<<":"<<visited_query_depth_[v]<<":"<<state_count_<<endl;
                 }
                 candidates_offset_[cur_depth] = searching_candidates_[cur_depth].size();
             }else{
                 // normal enumeration
                 candidates_offset_[cur_depth] ++;
 
-                
                 failing_set_depth[cur_depth].reset();
 
                 if(visited_query_depth_[v] > 0){
@@ -1215,9 +1104,8 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
                     if(find_matches_[cur_depth-1] == false){
                         failing_set_depth[cur_depth-1] |= ancestors_depth_[cur_depth] | ancestors_depth_[conflicted_depth];
                     }
-#endif              
+#endif
 
-                    // cout<<"conflict:"<<cur_depth<<":"<<v<<":"<<visited_query_depth_[v]<<":"<<state_count_<<endl;
                     continue;
                 }
 
@@ -1227,39 +1115,10 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
                 }
                 // start extending
                 visited_query_depth_[v] = cur_depth;
-                // if(debug(cur_depth, &(embedding_depth_[0]), order_)){
-                //     // if(cur_depth == 4)
-                //     //     debug_print = true;
-                //     cout<<"search:"<<cur_depth<<":"<<u<<":"<<v<<endl;
-                // }
 
                 // start intersection
                 uint32_t next_depth = cur_depth+1;
                 intersection_count_ += predecessor_neighbors_in_depth_[next_depth].size();
-                // if(predecessor_neighbors_in_depth_[next_depth].size() == 1){
-                //     uint32_t pred_depth = predecessor_neighbors_in_depth_[next_depth][0];
-                //     uint32_t count;
-                //     Vertex* cans = encoder->get_edge_candidate(pred_depth, next_depth, embedding_depth_[pred_depth], count);
-                //     searching_candidates_[next_depth] = vector<Vertex>(cans, cans+count);
-                // }else{
-                //     for(uint32_t x=1;x<predecessor_neighbors_in_depth_[next_depth].size();++x){
-                //         uint32_t pred_depth = predecessor_neighbors_in_depth_[next_depth][x];
-                //         uint32_t count;
-                //         Vertex* cans = encoder->get_edge_candidate(pred_depth, next_depth, embedding_depth_[pred_depth], count);
-                //         if(x == 1){
-                //             uint32_t prepre_depth = predecessor_neighbors_in_depth_[next_depth][0];
-                //             uint32_t pre_count;
-                //             Vertex* cans_pre = encoder->get_edge_candidate(prepre_depth, next_depth, embedding_depth_[prepre_depth], pre_count);
-                //             ComputeSetIntersection::ComputeCandidates(cans, count, cans_pre, pre_count, intersection_buffer, intersection_buffer_size);
-                //         }else{
-                //             ComputeSetIntersection::ComputeCandidates(cans, count, intersection_buffer, intersection_buffer_size, intersection_buffer_tmp, intersection_buffer_size_tmp);
-                //             swap(intersection_buffer, intersection_buffer_tmp);
-                //             swap(intersection_buffer_size, intersection_buffer_size_tmp);
-                //         }
-                //     }
-                //     searching_candidates_[next_depth] = vector<Vertex>(intersection_buffer, intersection_buffer+intersection_buffer_size);
-                // }
-                // intersection_count_ += predecessor_neighbors_in_depth_[next_depth].size();
                 for(uint32_t x=0;x<predecessor_neighbors_in_depth_[next_depth].size();++x){
                     uint32_t pred_depth = predecessor_neighbors_in_depth_[next_depth][x];
                     uint32_t count;
@@ -1287,7 +1146,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
                 failing_set_depth[cur_depth-1] |= failing_set_depth[cur_depth];
 #endif
             }
-            // cout<<"emptyset:"<<cur_depth<<":"<<u<<endl;
         }
         cur_depth --;
         if(cur_depth == 0){
@@ -1317,7 +1175,6 @@ void SubgraphEnum::match(Graph* query_graph, string ordering_method, std::option
             // filtering the redundant siblings
             candidates_offset_[cur_depth] = searching_candidates_[cur_depth].size();
             failing_set_depth[cur_depth-1] = failing_set_depth[cur_depth];
-            // cout<<"filtering set:"<<cur_depth<<":"<<state_count_<<endl;
         }
 #endif
     }
@@ -1329,11 +1186,9 @@ EXIT:
     enumeration_time_ = NANOSECTOSEC(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
     query_time_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - match_start).count();
 
-
 #if PRINT_MEM_INFO == 1
     stop_thread = true;
     mem_info_thread.join();
-    // sleep(1);
     float cur_mem = GetMemoryUsage(current_pid);
     peak_memory_ = (peak_memory_ > cur_mem) ? peak_memory_ : cur_mem;
     peak_memory_ -= starting_memory_cost;
@@ -1353,9 +1208,6 @@ EXIT:
 }
 
 #endif
-
-
-
 
 void SubgraphEnum::match_homo(Graph* query_graph, string ordering_method, std::optional<uint64_t> count_limit, std::optional<uint32_t> time_limit){
     if (use_lazy_candidates) { matchLazy(query_graph, count_limit, time_limit, true); return; }
@@ -1387,19 +1239,8 @@ void SubgraphEnum::match_homo(Graph* query_graph, string ordering_method, std::o
     // Order Adjustment
     auto start = std::chrono::high_resolution_clock::now();
     order_ = spectrum[0];
-    // order_ = {1,0,3,15,5,10,7,11,9,12,14,4,2,6,8,13};
     order_.insert(order_.begin(), 0); // padding
-    // cout<<"original_order:";
-    // for(auto n : order_){
-    //     cout<<n<<", ";
-    // }
-    // cout<<endl;
-    // order_adjustment();
     initialization();
-    // for(auto n : order_){
-    //     cout<<n<<", ";
-    // }
-    // cout<<endl;
     auto end = std::chrono::high_resolution_clock::now();
     order_adjust_time_ = NANOSECTOSEC(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
     query_time_ += order_adjust_time_;
@@ -1463,7 +1304,6 @@ void SubgraphEnum::match_homo(Graph* query_graph, string ordering_method, std::o
 
     vector<float> candidate_score;
     Vertex u, v;
-    // Vertex conflicted_query_vertex;
     uint32_t conflicted_depth;
     state_count_ = 0;
     emb_count_ = 0;
@@ -1474,7 +1314,6 @@ void SubgraphEnum::match_homo(Graph* query_graph, string ordering_method, std::o
     failing_set_depth.resize(query_vertex_count_+1);
     vector<uint32_t> max_search_depth = vector<uint32_t>(query_vertex_count_+1, 0);
 
-    // bool debug_print=false;
     Vertex* local_candidates = &(searching_candidates_[cur_depth][0]);
     uint32_t local_size = searching_candidates_[cur_depth].size();
     while(true){
@@ -1487,9 +1326,6 @@ void SubgraphEnum::match_homo(Graph* query_graph, string ordering_method, std::o
             ){
             if (timeExpired()) goto EXIT;
 
-            
-
-            // vector<Vertex>& current_candidates = searching_candidates_[cur_depth];
 #if CANDIDATE_REORDER == 1
             local_candidates = &(searching_candidates_[cur_depth][0]);
             local_size = searching_candidates_[cur_depth].size();
@@ -1498,17 +1334,13 @@ void SubgraphEnum::match_homo(Graph* query_graph, string ordering_method, std::o
             local_size = candidates_stack_[cur_depth].rbegin()->second;
 #endif
 
-            // if(cur_depth <=10){
-            //     cout<<cur_depth<<":"<<candidates_offset_[cur_depth]<<":"<<local_size<<endl;
-            // }
             state_count_ ++;
             find_matches_[cur_depth] = false;
             u = order_[cur_depth];
             uint32_t offset = candidates_offset_[cur_depth];
-            // v = current_candidates[offset];
             v = local_candidates[offset];
             embedding_depth_[cur_depth] = v;
-            
+
 #if FAILING_SET == 1
             failing_set_depth[cur_depth].reset();
 #endif
@@ -1529,7 +1361,6 @@ void SubgraphEnum::match_homo(Graph* query_graph, string ordering_method, std::o
                     }
                     // updating the failing set of the parent
 
-                    // cout<<"conflict:"<<cur_depth<<":"<<v<<":"<<visited_query_depth_[v]<<":"<<state_count_<<endl;
                 }
                 if(find_matches_[cur_depth] == true){
 #if FAILING_SET == 1
@@ -1553,61 +1384,36 @@ void SubgraphEnum::match_homo(Graph* query_graph, string ordering_method, std::o
                     , embedding_depth_
 #endif
                 );
-                // intersection_count_ += successor_neighbors_in_depth_[cur_depth].size();
 
                 // applying containment filtering
 #if CD_EXCLUSION_FILTER==1 || CD_COMPLETE_FILTER == 1
                 if(offset > 0){
 #if CD_EXCLUSION_FILTER==1
                     if(CFilter.validate_containment_for_homo(cur_depth, candidates_stack_, v, history_candidates_[cur_depth]) == true){
-                        // cout<<"ff2-exclusion:"<<cur_depth<<":"<<u<<":"<<state_count_<<endl;
-                        // if(debug_print){
-                        // cout<<"ff2-standard:"<<cur_depth<<":"<<u<<endl;
-                        // for(int x=1;x<=cur_depth;++x){
-                        //     cout<<embedding_depth_[x]<<", ";
-                        // }
-                        // cout<<endl;
-                        // }
 #if PRINT_LEAF_STATE==1
                         leaf_states_counter_[CD_STATE] ++;
 #endif
                         for(auto suc_depth : successor_neighbors_in_depth_[cur_depth]){
                             candidates_stack_[suc_depth].pop_back();
                         }
-// #if FAILING_SET == 1
-//                         cur_sets.failing_set_ = result_fs->failing_set_;
-// #endif
-//                         cur_sets.conflict_set_depth_ = result_fs->conflict_set_depth_;
-                        // max_search_depth[cur_depth-1] = (max_search_depth[cur_depth-1]<max_search_depth[cur_depth]) ? max_search_depth[cur_depth] : max_search_depth[cur_depth-1];
                         continue;
                     }
 #endif
 #if CD_COMPLETE_FILTER == 1
                     if(CFilter.validate_complete_containment(cur_depth, candidates_stack_, v, history_candidates_[cur_depth], embedding_depth_) == true){
-                        // cout<<"ff2-complete:"<<cur_depth<<":"<<u<<":"<<state_count_<<endl;
-                        // if(debug_print){
-                        // cout<<"ff2-extended:"<<cur_depth<<":"<<u<<endl;
-                        // for(int x=1;x<=cur_depth;++x){
-                        //     cout<<embedding_depth_[x]<<", ";
-                        // }
-                        // cout<<endl;
-                        // }
                         for(auto suc_depth : successor_neighbors_in_depth_[cur_depth]){
                             candidates_stack_[suc_depth].pop_back();
                         }
 #if PRINT_LEAF_STATE==1
                         leaf_states_counter_[CD_STATE]++;
 #endif
-                        // max_search_depth[cur_depth-1] = (max_search_depth[cur_depth-1]<max_search_depth[cur_depth]) ? max_search_depth[cur_depth] : max_search_depth[cur_depth-1];
                         continue;
                     }
 #endif
                 }
 #endif
 
-// #if FAILING_SET==1
                 failing_set_depth[cur_depth].reset();
-// #endif
 
 #if PGHOLE_EMPTYSET == 1
                 bitset<MAX_QUERY_SIZE> failing_set_for_empty;
@@ -1621,7 +1427,6 @@ void SubgraphEnum::match_homo(Graph* query_graph, string ordering_method, std::o
                         }else{
                             failing_set_for_empty &= ancestors_depth_[suc_depth];
                         }
-                        // cout<<cur_depth<<":"<<suc_depth<<endl;
                     }
                 }
                 if(empty_candidates == true){
@@ -1637,8 +1442,6 @@ void SubgraphEnum::match_homo(Graph* query_graph, string ordering_method, std::o
 #if PRINT_LEAF_STATE==1
                     leaf_states_counter_[FD_STATE] ++;
 #endif
-                    // cout<<"emptyset:"<<cur_depth<<":"<<u<<":"<<v<<":"<<state_count_<<endl;
-                    // max_search_depth[cur_depth-1] = (max_search_depth[cur_depth-1]<max_search_depth[cur_depth]) ? max_search_depth[cur_depth] : max_search_depth[cur_depth-1];
                     continue;
                 }
 #endif
@@ -1651,13 +1454,7 @@ void SubgraphEnum::match_homo(Graph* query_graph, string ordering_method, std::o
                 }
                 // start extending
                 visited_query_depth_[v] = cur_depth;
-                // if(debug(cur_depth, &(embedding_depth_[0]), order_)){
-                //     // if(cur_depth == 4)
-                //     //     debug_print = true;
-                //     cout<<"search:"<<cur_depth<<":"<<u<<":"<<v<<endl;
-                // }
                 uint32_t next_depth = cur_depth+1;
-                // Vertex next_u = order_[next_depth];
                 candidates_offset_[next_depth] = 0;
                 cur_depth ++;
 #if CANDIDATE_REORDER == 1
@@ -1696,11 +1493,6 @@ void SubgraphEnum::match_homo(Graph* query_graph, string ordering_method, std::o
                     searching_candidates_[next_depth] = vector<Vertex>(cans, cans+num_candidates);
                 }
 #else
-                // local_candidates = candidates_stack_[next_depth].rbegin()->first;
-                // local_size = candidates_stack_[next_depth].rbegin()->second;
-                // uint32_t num_candidates = candidates_stack_[next_depth].rbegin()->second;
-                // Vertex* cans = candidates_stack_[next_depth].rbegin()->first;
-                // searching_candidates_[next_depth] = vector<Vertex>(cans, cans+num_candidates);
 #endif
             }
 
@@ -1719,9 +1511,8 @@ void SubgraphEnum::match_homo(Graph* query_graph, string ordering_method, std::o
             leaf_states_counter_[EMPTYSET] ++;
             leaf_states_depth_[EMPTYSET] += cur_depth;
 #endif
-            // cout<<"emptyset:"<<cur_depth<<":"<<u<<endl;
         }
-#endif 
+#endif
         cur_depth --;
         if(cur_depth == 0){
             break;
@@ -1729,7 +1520,6 @@ void SubgraphEnum::match_homo(Graph* query_graph, string ordering_method, std::o
 
         v = embedding_depth_[cur_depth];
         visited_query_depth_[v] = 0;
-        // max_search_depth[cur_depth-1] = (max_search_depth[cur_depth-1]<max_search_depth[cur_depth]) ? max_search_depth[cur_depth] : max_search_depth[cur_depth-1];
 
 #if FAILING_SET==1
         find_matches_[cur_depth-1] |= find_matches_[cur_depth];
@@ -1746,8 +1536,6 @@ void SubgraphEnum::match_homo(Graph* query_graph, string ordering_method, std::o
 #if CD_EXCLUSION_FILTER==1
         if(find_matches_[cur_depth] == false){
             *(history_candidates_[cur_depth].history_failing_set_.rbegin()) = failing_set_depth[cur_depth];
-            // *(history_candidates_[cur_depth].history_conflict_sources_.rbegin()) = conflict_source_depth[cur_depth];
-            // *(history_candidates_[cur_depth].validation_marker_.rbegin()) = 1;
             uint32_t cur_offset = candidates_offset_[cur_depth]-1;
             history_candidates_[cur_depth].validate_completion_offset_.push_back(cur_offset);
         }
@@ -1765,9 +1553,6 @@ void SubgraphEnum::match_homo(Graph* query_graph, string ordering_method, std::o
             // filtering the redundant siblings
             candidates_offset_[cur_depth] = candidates_stack_[cur_depth].rbegin()->second;
             failing_set_depth[cur_depth-1] = failing_set_depth[cur_depth];
-            // debug.set(cur_depth);
-
-            // cout<<"filtering set:"<<cur_depth<<":"<<state_count_<<endl;
         }
 #endif
     }
@@ -1779,11 +1564,9 @@ EXIT:
     enumeration_time_ = NANOSECTOSEC(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
     query_time_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - match_start).count();
 
-
 #if PRINT_MEM_INFO == 1
     stop_thread = true;
     mem_info_thread.join();
-    // sleep(1);
     float cur_mem = GetMemoryUsage(current_pid);
     peak_memory_ = (peak_memory_ > cur_mem) ? peak_memory_ : cur_mem;
     peak_memory_ -= starting_memory_cost;
@@ -1803,7 +1586,4 @@ EXIT:
     pp_ = NULL;
     storage_ = NULL;
 }
-
-
-
 

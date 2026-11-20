@@ -2,6 +2,9 @@
 #include <unordered_map>
 #include <iostream>
 #include <vector>
+#include <list>
+#include <memory>
+#include <mutex>
 #include <algorithm>
 #include "../utility/sparsepp/spp.h"
 #include "../configuration/config.h"
@@ -31,6 +34,12 @@ private:
     size_t mapped_bytes_ = 0;
     const Vertex* mapped_outgoing_ = nullptr;
     bool mapped_topology_ = false;
+    struct CachedRow { Vertex id; std::shared_ptr<const std::vector<Vertex>> values; };
+    mutable std::mutex pool_mutex_;
+    mutable std::list<CachedRow> pool_lru_;
+    mutable std::unordered_map<Vertex, std::list<CachedRow>::iterator> pool_index_;
+    uint64_t pool_budget_ = 0;
+    mutable uint64_t pool_bytes_ = 0, pool_peak_ = 0, pool_hits_ = 0, pool_misses_ = 0, pool_evictions_ = 0;
     void releaseMapping();
     const Vertex* outgoingData() const {
         return mapped_outgoing_ ? mapped_outgoing_ : outgoing_neighbors_.data();
@@ -100,6 +109,14 @@ public:
     }
 
 public:
+    // Configure before starting workers. Pinned rows cannot be evicted.
+    void setCSRBufferBytes(uint64_t bytes);
+    std::shared_ptr<const std::vector<Vertex>> pinOutgoing(Vertex id) const;
+    struct BufferStats { uint64_t bytes, peak, hits, misses, evictions; };
+    BufferStats csrBufferStats() const {
+        std::lock_guard<std::mutex> lock(pool_mutex_);
+        return {pool_bytes_, pool_peak_, pool_hits_, pool_misses_, pool_evictions_};
+    }
     void loadGraphFromFile(const std::string& file_path);
     void loadBinaryCSR(const std::string& file_path, bool mapped = false);
     void storeBinaryCSR(const std::string& file_path) const;
@@ -207,8 +224,9 @@ public:
     // True only for the arc u -> v. Vertex IDs are never swapped.
     bool checkEdgeExistence(Vertex u, Vertex v) const {
         if (outgoing_offsets_[u] == outgoing_offsets_[u + 1]) return false;
-        return std::binary_search(outgoingData() + outgoing_offsets_[u],
-                                  outgoingData() + outgoing_offsets_[u + 1], v);
+        auto pinned = pinOutgoing(u);
+        const Vertex* row = pinned ? pinned->data() : outgoingData() + outgoing_offsets_[u];
+        return std::binary_search(row, row + outgoing_offsets_[u + 1] - outgoing_offsets_[u], v);
     }
 
     bool checkEdgeExistence(Vertex u, Vertex v, Label u_label) const {

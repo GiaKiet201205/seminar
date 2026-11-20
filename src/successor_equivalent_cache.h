@@ -18,13 +18,17 @@ class SuccessorEquivalentCache {
     std::shared_ptr<const std::vector<Zone>> zones_;
     std::vector<int> symmetric_zone_;
     std::vector<int> end_index_;
+    std::vector<uint32_t> block_ends_;
     bool sameSuccessors(uint32_t left, uint32_t right, uint32_t end) const;
     bool validPrefix(const Zone& zone, const std::vector<Vertex>& mapping) const;
 public:
     uint64_t pruned_prefixes = 0;
     uint64_t expanded_matches = 0;
     SuccessorEquivalentCache(const std::vector<Vertex>& order, const Graph* query,
-                            const Graph* data, bool enabled);
+                            const Graph* data, bool enabled, bool compress_twins = false);
+    static bool twins(const Graph* query, Vertex u, Vertex v);
+    static void groupTwins(const Graph* query, std::vector<Vertex>& order);
+    uint32_t blockEnd(uint32_t depth) const;
     uint32_t groupCount() const { return zones_->size(); }
     uint32_t compressedVertices() const;
     bool isCanonical(uint32_t depth, const std::vector<Vertex>& mapping);

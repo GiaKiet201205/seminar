@@ -5,7 +5,6 @@
 #include "../utility/computesetintersection.h"
 #include <vector>
 
-
 class CandidatesHistoryStack{
 public:
     vector<Vertex*> block_content_;
@@ -21,7 +20,6 @@ public:
     vector<bitset<MAX_QUERY_SIZE>> history_conflict_sources_;
     vector<bitset<MAX_QUERY_SIZE>> history_failing_set_;
     vector<vector<pair<Vertex*, uint32_t>>> history_candidates_;
-    // vector<int> validation_marker_;
     vector<uint32_t> validate_exclusion_offsets_;
     vector<uint32_t> validate_completion_offset_;
 
@@ -47,7 +45,6 @@ public:
     void reorder_searching_candidates(vector<Vertex>& ordered_cans, Vertex* cans, uint32_t cans_count, TrieEncoder* encoder, vector<vector<pair<Vertex*, uint32_t>>>& candidates_stack);
     void reorder_searching_init(Vertex* cans, uint32_t cans_count, TrieEncoder* encoder);
     void append_history_reorded_strict(Vertex v, uint32_t offset, vector<vector<pair<Vertex*, uint32_t>>>& candidates_stack, vector<vector<bitset<MAX_QUERY_SIZE>>>& failing_set_stack);
-
 
     CandidatesHistoryStack(){};
 

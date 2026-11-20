@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1120" viewBox="0 0 900 1120">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#526582"/></marker></defs>
+<rect width="900" height="1120" fill="#f3f6fb"/>
+<text x="24" y="32" font-family="sans-serif" font-size="21" font-weight="bold">3 vertices · 10 directed patterns · label 0</text>
+<g transform="translate(10,50)"><rect width="280" height="245" rx="12" fill="white" stroke="#dce3ef"/>
+<text x="12" y="24" font-family="sans-serif" font-size="14" font-weight="bold">01 path</text>
+<g transform="translate(0,40)">
+<path d="M48.0,83.0 L125.0,83.0" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M153.0,83.0 L230.0,83.0" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<circle cx="35.0" cy="83" r="11" fill="#2765d4"/><text x="35.0" y="87" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">0</text>
+<circle cx="140.0" cy="83" r="11" fill="#2765d4"/><text x="140.0" y="87" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">1</text>
+<circle cx="245.0" cy="83" r="11" fill="#2765d4"/><text x="245.0" y="87" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">2</text>
+</g><text x="12" y="227" font-family="sans-serif" font-size="12" fill="#526582">3 vertices / 2 arcs</text></g>
+<g transform="translate(310,50)"><rect width="280" height="245" rx="12" fill="white" stroke="#dce3ef"/>
+<text x="12" y="24" font-family="sans-serif" font-size="14" font-weight="bold">02 star_out</text>
+<g transform="translate(0,40)">
+<path d="M140.0,70.0 L140.0,39.0" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M140.0,96.0 L140.0,127.0" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<circle cx="140" cy="83" r="11" fill="#2765d4"/><text x="140" y="87" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">0</text>
+<circle cx="140.0" cy="24.0" r="11" fill="#2765d4"/><text x="140.0" y="28.0" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">1</text>
+<circle cx="140.0" cy="142.0" r="11" fill="#2765d4"/><text x="140.0" y="146.0" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">2</text>
+</g><text x="12" y="227" font-family="sans-serif" font-size="12" fill="#526582">3 vertices / 2 arcs</text></g>
+<g transform="translate(610,50)"><rect width="280" height="245" rx="12" fill="white" stroke="#dce3ef"/>
+<text x="12" y="24" font-family="sans-serif" font-size="14" font-weight="bold">03 star_in</text>
+<g transform="translate(0,40)">
+<path d="M140.0,37.0 L140.0,68.0" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M140.0,129.0 L140.0,98.0" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<circle cx="140" cy="83" r="11" fill="#2765d4"/><text x="140" y="87" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">0</text>
+<circle cx="140.0" cy="24.0" r="11" fill="#2765d4"/><text x="140.0" y="28.0" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">1</text>
+<circle cx="140.0" cy="142.0" r="11" fill="#2765d4"/><text x="140.0" y="146.0" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">2</text>
+</g><text x="12" y="227" font-family="sans-serif" font-size="12" fill="#526582">3 vertices / 2 arcs</text></g>
+<g transform="translate(10,315)"><rect width="280" height="245" rx="12" fill="white" stroke="#dce3ef"/>
+<text x="12" y="24" font-family="sans-serif" font-size="14" font-weight="bold">04 cycle</text>
+<g transform="translate(0,40)">
+<path d="M148.06827307680945,31.193280608225777 L204.30261346382022,102.23852237512409" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M200.6121593216773,113.99999999999999 L81.38784067832273,114.00000000000003" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M74.45611375513218,103.80671939177425 L130.69045414214293,32.761477624875894" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<circle cx="140.0" cy="21.0" r="11" fill="#2765d4"/><text x="140.0" y="25.0" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">0</text>
+<circle cx="213.6121593216773" cy="113.99999999999999" r="11" fill="#2765d4"/><text x="213.6121593216773" y="117.99999999999999" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">1</text>
+<circle cx="66.38784067832273" cy="114.00000000000003" r="11" fill="#2765d4"/><text x="66.38784067832273" y="118.00000000000003" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">2</text>
+</g><text x="12" y="227" font-family="sans-serif" font-size="12" fill="#526582">3 vertices / 3 arcs</text></g>
+<g transform="translate(310,315)"><rect width="280" height="245" rx="12" fill="white" stroke="#dce3ef"/>
+<text x="12" y="24" font-family="sans-serif" font-size="14" font-weight="bold">05 feed_forward</text>
+<g transform="translate(0,40)">
+<path d="M148.06827307680945,31.193280608225777 L204.30261346382022,102.23852237512409" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M131.93172692319055,31.193280608225777 L75.69738653617979,102.23852237512413" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M200.6121593216773,113.99999999999999 L81.38784067832273,114.00000000000003" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<circle cx="140.0" cy="21.0" r="11" fill="#2765d4"/><text x="140.0" y="25.0" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">0</text>
+<circle cx="213.6121593216773" cy="113.99999999999999" r="11" fill="#2765d4"/><text x="213.6121593216773" y="117.99999999999999" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">1</text>
+<circle cx="66.38784067832273" cy="114.00000000000003" r="11" fill="#2765d4"/><text x="66.38784067832273" y="118.00000000000003" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">2</text>
+</g><text x="12" y="227" font-family="sans-serif" font-size="12" fill="#526582">3 vertices / 3 arcs</text></g>
+<g transform="translate(610,315)"><rect width="280" height="245" rx="12" fill="white" stroke="#dce3ef"/>
+<text x="12" y="24" font-family="sans-serif" font-size="14" font-weight="bold">06 reciprocal_path</text>
+<g transform="translate(0,40)">
+<path d="M48.0,83.0 Q87.5,97.0 125.0,83.0" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M127.0,83.0 Q87.5,69.0 50.0,83.0" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M153.0,83.0 Q192.5,97.0 230.0,83.0" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M232.0,83.0 Q192.5,69.0 155.0,83.0" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<circle cx="35.0" cy="83" r="11" fill="#2765d4"/><text x="35.0" y="87" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">0</text>
+<circle cx="140.0" cy="83" r="11" fill="#2765d4"/><text x="140.0" y="87" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">1</text>
+<circle cx="245.0" cy="83" r="11" fill="#2765d4"/><text x="245.0" y="87" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">2</text>
+</g><text x="12" y="227" font-family="sans-serif" font-size="12" fill="#526582">3 vertices / 4 arcs</text></g>
+<g transform="translate(10,580)"><rect width="280" height="245" rx="12" fill="white" stroke="#dce3ef"/>
+<text x="12" y="24" font-family="sans-serif" font-size="14" font-weight="bold">07 mutual_tail_out</text>
+<g transform="translate(0,40)">
+<path d="M48.0,83.0 Q87.5,97.0 125.0,83.0" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M127.0,83.0 Q87.5,69.0 50.0,83.0" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M153.0,83.0 L230.0,83.0" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<circle cx="35.0" cy="83" r="11" fill="#2765d4"/><text x="35.0" y="87" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">0</text>
+<circle cx="140.0" cy="83" r="11" fill="#2765d4"/><text x="140.0" y="87" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">1</text>
+<circle cx="245.0" cy="83" r="11" fill="#2765d4"/><text x="245.0" y="87" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">2</text>
+</g><text x="12" y="227" font-family="sans-serif" font-size="12" fill="#526582">3 vertices / 3 arcs</text></g>
+<g transform="translate(310,580)"><rect width="280" height="245" rx="12" fill="white" stroke="#dce3ef"/>
+<text x="12" y="24" font-family="sans-serif" font-size="14" font-weight="bold">08 mutual_tail_in</text>
+<g transform="translate(0,40)">
+<path d="M48.0,83.0 Q87.5,97.0 125.0,83.0" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M127.0,83.0 Q87.5,69.0 50.0,83.0" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M232.0,83.0 L155.0,83.0" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<circle cx="35.0" cy="83" r="11" fill="#2765d4"/><text x="35.0" y="87" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">0</text>
+<circle cx="140.0" cy="83" r="11" fill="#2765d4"/><text x="140.0" y="87" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">1</text>
+<circle cx="245.0" cy="83" r="11" fill="#2765d4"/><text x="245.0" y="87" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">2</text>
+</g><text x="12" y="227" font-family="sans-serif" font-size="12" fill="#526582">3 vertices / 3 arcs</text></g>
+<g transform="translate(610,580)"><rect width="280" height="245" rx="12" fill="white" stroke="#dce3ef"/>
+<text x="12" y="24" font-family="sans-serif" font-size="14" font-weight="bold">09 cycle_mutual</text>
+<g transform="translate(0,40)">
+<path d="M148.06827307680945,31.193280608225777 Q165.8287005442878,76.18890946733326 204.30261346382022,102.23852237512409" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M205.54388624486785,103.80671939177421 Q187.78345877738946,58.81109053266674 149.30954585785707,32.761477624875894" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M200.6121593216773,113.99999999999999 L81.38784067832273,114.00000000000003" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M74.45611375513218,103.80671939177425 L130.69045414214293,32.761477624875894" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<circle cx="140.0" cy="21.0" r="11" fill="#2765d4"/><text x="140.0" y="25.0" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">0</text>
+<circle cx="213.6121593216773" cy="113.99999999999999" r="11" fill="#2765d4"/><text x="213.6121593216773" y="117.99999999999999" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">1</text>
+<circle cx="66.38784067832273" cy="114.00000000000003" r="11" fill="#2765d4"/><text x="66.38784067832273" y="118.00000000000003" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">2</text>
+</g><text x="12" y="227" font-family="sans-serif" font-size="12" fill="#526582">3 vertices / 4 arcs</text></g>
+<g transform="translate(10,845)"><rect width="280" height="245" rx="12" fill="white" stroke="#dce3ef"/>
+<text x="12" y="24" font-family="sans-serif" font-size="14" font-weight="bold">10 clique_mutual</text>
+<g transform="translate(0,40)">
+<path d="M148.06827307680945,31.193280608225777 Q165.8287005442878,76.18890946733326 204.30261346382022,102.23852237512409" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M131.93172692319055,31.193280608225777 Q92.21654122261053,58.81109053266675 75.69738653617979,102.23852237512413" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M205.54388624486785,103.80671939177421 Q187.78345877738946,58.81109053266674 149.30954585785707,32.761477624875894" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M200.6121593216773,113.99999999999999 Q140.0,100.0 81.38784067832273,114.00000000000003" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M74.45611375513218,103.80671939177425 Q114.1712994557122,76.18890946733327 130.69045414214293,32.761477624875894" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<path d="M79.38784067832273,114.00000000000003 Q140.0,128.0 198.6121593216773,113.99999999999999" fill="none" stroke="#526582" stroke-width="1.8" marker-end="url(#arrow)"/>
+<circle cx="140.0" cy="21.0" r="11" fill="#2765d4"/><text x="140.0" y="25.0" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">0</text>
+<circle cx="213.6121593216773" cy="113.99999999999999" r="11" fill="#2765d4"/><text x="213.6121593216773" y="117.99999999999999" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">1</text>
+<circle cx="66.38784067832273" cy="114.00000000000003" r="11" fill="#2765d4"/><text x="66.38784067832273" y="118.00000000000003" text-anchor="middle" font-family="sans-serif" font-size="11" fill="white">2</text>
+</g><text x="12" y="227" font-family="sans-serif" font-size="12" fill="#526582">3 vertices / 6 arcs</text></g>
+</svg>

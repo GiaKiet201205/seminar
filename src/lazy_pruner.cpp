@@ -14,7 +14,7 @@ LazyPruner::LazyPruner(const Graph* query, Graph* data, const std::vector<Vertex
     failure_keys_.resize(failure_slots_ * key_words_);
     failure_lengths_.assign(failure_slots_, 0);
     stats.failure_bytes = failure_keys_.capacity() * sizeof(Vertex) + failure_lengths_.capacity() * sizeof(uint32_t);
-    domain_limit_ = (options.workspace_bytes / 4) / (sizeof(Vertex) * 2);
+    domain_limit_ = (options.workspace_bytes / 4) / 64 / order.size(); // includes conservative hash-node workspace
     for (uint32_t depth = 1; depth < order.size(); ++depth)
         for (uint32_t next = depth + 1; next < order.size(); ++next) {
             Vertex u = order[depth], w = order[next];
@@ -73,7 +73,31 @@ bool LazyPruner::knownFailure(const std::vector<Vertex>& key) const {
 
 bool LazyPruner::check(uint32_t bound, const std::vector<Vertex>& mapping,
                        const std::vector<bool>& used, const std::function<bool()>& cancelled) {
-    const bool strong = options_.hall || options_.arc;
+    reduced_bound_ = UINT32_MAX;
+    const bool run_arc = options_.arc && bound <= options_.arc_max_depth;
+    const bool strong = options_.hall || run_arc || options_.containment;
+    // A suffix nogood depends only on its bound arc endpoints and the used
+    // values of labels that still occur in the suffix. Other prefix roles may
+    // change without changing feasibility. Keep exact words, never hash alone.
+    std::vector<Vertex> state_key;
+    if (failure_slots_) {
+        state_key = {MAX_VERTEX_ID, bound};
+        std::vector<Vertex> excluded;
+        for (uint32_t d = 1; d <= bound; ++d) {
+            bool boundary = false, relevant_label = false;
+            for (uint32_t next = bound + 1; next < order_.size(); ++next) {
+                boundary |= query_->checkEdgeExistence(order_[d],order_[next]) ||
+                            query_->checkEdgeExistence(order_[next],order_[d]);
+                relevant_label |= query_->getVertexLabel(order_[d]) == query_->getVertexLabel(order_[next]);
+            }
+            if (boundary) { state_key.push_back(d); state_key.push_back(mapping[d]); }
+            if (!homo_ && relevant_label) excluded.push_back(mapping[d]);
+        }
+        state_key.push_back(MAX_VERTEX_ID);
+        std::sort(excluded.begin(),excluded.end());
+        state_key.insert(state_key.end(),excluded.begin(),excluded.end());
+        if (knownFailure(state_key)) { ++stats.failure_hits; ++stats.pruned; return false; }
+    }
     uint64_t values = 0, work = 0;
     auto valid = [&](uint32_t d, Vertex v) {
         Vertex u = order_[d];
@@ -111,6 +135,7 @@ bool LazyPruner::check(uint32_t bound, const std::vector<Vertex>& mapping,
         candidates.release(d);
         if (exceeded) { ++stats.budget_skips; return true; }
         if (!support) {
+            ++stats.empty_domain_pruned;
             remember(key);
             ++stats.pruned;
             return false;
@@ -119,7 +144,7 @@ bool LazyPruner::check(uint32_t bound, const std::vector<Vertex>& mapping,
     if (!strong || bound == n) return true;
     // Enforce arc support among remaining roles, preserving both directions.
     // Each deletion is sound even if the fixed-point loop later hits its budget.
-    if (options_.arc) {
+    if (run_arc) {
         ++stats.arc_checks;
         bool changed;
         do {
@@ -144,10 +169,49 @@ bool LazyPruner::check(uint32_t bound, const std::vector<Vertex>& mapping,
                         if (support) domain[keep++] = v;
                     }
                     changed |= keep != domain.size();
+                    stats.arc_values_removed += domain.size() - keep;
                     domain.resize(keep);
-                    if (domain.empty()) { ++stats.arc_pruned; ++stats.pruned; return false; }
+                    if (domain.empty()) { remember(state_key); ++stats.arc_pruned; ++stats.pruned; return false; }
                 }
         } while (changed);
+    }
+    // Lazy containment: for each potential binding, the union of compatible
+    // neighbor domains must contain enough distinct values for all neighbor roles.
+    // This is a necessary local Hall condition, independent of global matching.
+    if (options_.containment && !homo_) {
+        for (uint32_t a = bound + 1; a <= n; ++a) {
+            auto& domain = domains_[a];
+            size_t keep = 0;
+            for (Vertex v : domain) {
+                if (cancelled()) return false;
+                ++stats.containment_checks;
+                std::unordered_set<Vertex> support;
+                uint32_t roles = 0;
+                bool feasible = true;
+                for (uint32_t b = bound + 1; b <= n; ++b) {
+                    if (a == b) continue;
+                    bool ab = query_->checkEdgeExistence(order_[a],order_[b]);
+                    bool ba = query_->checkEdgeExistence(order_[b],order_[a]);
+                    if (!ab && !ba) continue;
+                    ++roles;
+                    bool found = false;
+                    for (Vertex w : domains_[b]) {
+                        if (++work > options_.budget) { ++stats.budget_skips; return true; }
+                        if (work % 256 == 0 && cancelled()) return false;
+                        if (w == v || (ab && !data_->checkEdgeExistence(v,w)) ||
+                            (ba && !data_->checkEdgeExistence(w,v))) continue;
+                        found = true; support.insert(w);
+                    }
+                    if (!found) { feasible = false; break; }
+                }
+                if (feasible && support.size() >= roles) domain[keep++] = v;
+            }
+            stats.containment_values_removed += domain.size() - keep;
+            domain.resize(keep);
+            if (domain.empty()) {
+                remember(state_key); ++stats.containment_pruned; ++stats.pruned; return false;
+            }
+        }
     }
     // Maximum bipartite matching is a necessary condition for injectivity:
     // every remaining role must have a distinct representative in its domain.
@@ -178,9 +242,12 @@ bool LazyPruner::check(uint32_t bound, const std::vector<Vertex>& mapping,
             if (!augment(role)) {
                 if (cancelled()) return false;
                 if (exceeded) { ++stats.budget_skips; return true; }
+                remember(state_key);
                 ++stats.hall_pruned; ++stats.pruned; return false;
             }
         }
     }
-    return !cancelled();
+    if (cancelled()) return false;
+    reduced_bound_ = bound;
+    return true;
 }

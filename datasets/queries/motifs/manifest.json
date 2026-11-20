@@ -1,0 +1,217 @@
+{
+  "directed": true,
+  "induced": false,
+  "vertex_label": 0,
+  "patterns": [
+    {
+      "id": "3/path",
+      "vertices": 3,
+      "arcs": 2,
+      "file": "3/path.graph",
+      "description": "Đường đi một chiều"
+    },
+    {
+      "id": "3/star_out",
+      "vertices": 3,
+      "arcs": 2,
+      "file": "3/star_out.graph",
+      "description": "Sao tỏa ra: một nguồn, hai đích"
+    },
+    {
+      "id": "3/star_in",
+      "vertices": 3,
+      "arcs": 2,
+      "file": "3/star_in.graph",
+      "description": "Sao hội tụ: hai nguồn, một đích"
+    },
+    {
+      "id": "3/cycle",
+      "vertices": 3,
+      "arcs": 3,
+      "file": "3/cycle.graph",
+      "description": "Tam giác tuần hoàn"
+    },
+    {
+      "id": "3/feed_forward",
+      "vertices": 3,
+      "arcs": 3,
+      "file": "3/feed_forward.graph",
+      "description": "Tam giác truyền xuôi"
+    },
+    {
+      "id": "3/reciprocal_path",
+      "vertices": 3,
+      "arcs": 4,
+      "file": "3/reciprocal_path.graph",
+      "description": "Đường đi với hai cặp cạnh hai chiều"
+    },
+    {
+      "id": "3/mutual_tail_out",
+      "vertices": 3,
+      "arcs": 3,
+      "file": "3/mutual_tail_out.graph",
+      "description": "Cặp hai chiều có đuôi đi ra"
+    },
+    {
+      "id": "3/mutual_tail_in",
+      "vertices": 3,
+      "arcs": 3,
+      "file": "3/mutual_tail_in.graph",
+      "description": "Cặp hai chiều có đuôi đi vào"
+    },
+    {
+      "id": "3/cycle_mutual",
+      "vertices": 3,
+      "arcs": 4,
+      "file": "3/cycle_mutual.graph",
+      "description": "Tam giác tuần hoàn có một cạnh hai chiều"
+    },
+    {
+      "id": "3/clique_mutual",
+      "vertices": 3,
+      "arcs": 6,
+      "file": "3/clique_mutual.graph",
+      "description": "Tam giác đầy đủ hai chiều"
+    },
+    {
+      "id": "4/path",
+      "vertices": 4,
+      "arcs": 3,
+      "file": "4/path.graph",
+      "description": "Đường đi bốn đỉnh"
+    },
+    {
+      "id": "4/star_out",
+      "vertices": 4,
+      "arcs": 3,
+      "file": "4/star_out.graph",
+      "description": "Sao ba cánh tỏa ra"
+    },
+    {
+      "id": "4/star_in",
+      "vertices": 4,
+      "arcs": 3,
+      "file": "4/star_in.graph",
+      "description": "Sao ba cánh hội tụ"
+    },
+    {
+      "id": "4/cycle",
+      "vertices": 4,
+      "arcs": 4,
+      "file": "4/cycle.graph",
+      "description": "Hình vuông tuần hoàn"
+    },
+    {
+      "id": "4/diamond",
+      "vertices": 4,
+      "arcs": 4,
+      "file": "4/diamond.graph",
+      "description": "Hình thoi: hai nhánh cùng nguồn và đích"
+    },
+    {
+      "id": "4/tailed_triangle",
+      "vertices": 4,
+      "arcs": 4,
+      "file": "4/tailed_triangle.graph",
+      "description": "Tam giác có đuôi"
+    },
+    {
+      "id": "4/square_diagonal",
+      "vertices": 4,
+      "arcs": 5,
+      "file": "4/square_diagonal.graph",
+      "description": "Hình vuông có đường chéo"
+    },
+    {
+      "id": "4/clique_forward",
+      "vertices": 4,
+      "arcs": 6,
+      "file": "4/clique_forward.graph",
+      "description": "Bốn đỉnh đầy đủ, các cạnh hướng từ ID nhỏ đến lớn"
+    },
+    {
+      "id": "4/cycle_mutual",
+      "vertices": 4,
+      "arcs": 8,
+      "file": "4/cycle_mutual.graph",
+      "description": "Hình vuông với bốn cạnh hai chiều"
+    },
+    {
+      "id": "4/star_mixed",
+      "vertices": 4,
+      "arcs": 3,
+      "file": "4/star_mixed.graph",
+      "description": "Sao hỗn hợp: một cạnh vào, hai cạnh ra"
+    },
+    {
+      "id": "6/path",
+      "vertices": 6,
+      "arcs": 5,
+      "file": "6/path.graph",
+      "description": "Đường đi sáu đỉnh"
+    },
+    {
+      "id": "6/star_out",
+      "vertices": 6,
+      "arcs": 5,
+      "file": "6/star_out.graph",
+      "description": "Sao năm cánh tỏa ra"
+    },
+    {
+      "id": "6/cycle",
+      "vertices": 6,
+      "arcs": 6,
+      "file": "6/cycle.graph",
+      "description": "Lục giác tuần hoàn"
+    },
+    {
+      "id": "6/cycle_chord",
+      "vertices": 6,
+      "arcs": 7,
+      "file": "6/cycle_chord.graph",
+      "description": "Lục giác có dây cung"
+    },
+    {
+      "id": "6/branched_tree",
+      "vertices": 6,
+      "arcs": 5,
+      "file": "6/branched_tree.graph",
+      "description": "Cây phân nhánh hai tầng"
+    },
+    {
+      "id": "6/double_star",
+      "vertices": 6,
+      "arcs": 5,
+      "file": "6/double_star.graph",
+      "description": "Hai tâm sao nối nhau"
+    },
+    {
+      "id": "6/triangle_tail",
+      "vertices": 6,
+      "arcs": 6,
+      "file": "6/triangle_tail.graph",
+      "description": "Tam giác nối với đuôi ba cạnh"
+    },
+    {
+      "id": "6/two_triangles",
+      "vertices": 6,
+      "arcs": 7,
+      "file": "6/two_triangles.graph",
+      "description": "Hai tam giác nối bằng một cạnh cầu"
+    },
+    {
+      "id": "6/ladder",
+      "vertices": 6,
+      "arcs": 7,
+      "file": "6/ladder.graph",
+      "description": "Hình thang hai hàng, ba bậc"
+    },
+    {
+      "id": "6/bipartite",
+      "vertices": 6,
+      "arcs": 9,
+      "file": "6/bipartite.graph",
+      "description": "Hai phía K3,3: ba nguồn nối tới ba đích"
+    }
+  ]
+}
