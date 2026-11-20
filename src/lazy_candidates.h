@@ -40,6 +40,7 @@ public:
     uint64_t computations = 0, cache_hits = 0, shared_hits = 0, intersections = 0;
     uint64_t peak_buffer_bytes = 0;
     uint64_t scan_fallbacks = 0;
+    std::vector<uint64_t> computations_by_depth, cache_hits_by_depth;
     LazyCandidates(const Graph* query, Graph* data, const std::vector<Vertex>& order,
                    bool smallest_first = true,
                    uint64_t workspace_bytes = std::numeric_limits<uint64_t>::max());

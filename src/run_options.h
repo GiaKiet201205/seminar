@@ -14,7 +14,7 @@ struct Parameters {
     bool scan_incoming = true;
     std::string storage = "auto";
     uint32_t workspace_mb = 32, heap_limit_mb = 0, csr_buffer_mb = 0, arc_max_depth = 3;
-    bool containment_check = false;
+    bool containment_check = false, adaptive_failure = true;
     uint32_t failure_cache = 0, filter_budget = 8192;
     uint32_t threads = 1;
     uint32_t split_threshold = 256, result_buffer_rows = 256;

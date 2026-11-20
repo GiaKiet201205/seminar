@@ -17,8 +17,10 @@ void SubgraphEnum::matchLazy(Graph* query, std::optional<uint64_t> count_limit,
     equivalence_groups_ = compressed_ = compressed_neq_ = 0;
     equivalence_pruned_prefixes_ = equivalence_expanded_matches_ = 0;
     candidate_computations_ = candidate_cache_hits_ = candidate_shared_hits_ = 0;
+    dfs_candidate_computations_ = dfs_candidate_cache_hits_ = forward_candidate_computations_ = 0;
     peak_candidate_buffer_bytes_ = 0;
     forward_checks_ = forward_pruned_ = forward_candidate_visits_ = 0;
+    filter_pruned_ = forward_domain_handoffs_ = forward_domain_values_reused_ = 0;
     forward_intersections_ = forward_cache_hits_ = 0;
     pruning_stats_ = {};
     dfs_variables_ = 0;
@@ -29,6 +31,10 @@ void SubgraphEnum::matchLazy(Graph* query, std::optional<uint64_t> count_limit,
     matches_.clear();
     leaf_states_counter_.assign(20, 0);
     const uint32_t n = query->getVerticesCount();
+    dfs_frames_by_depth_.assign(n+1,0); dfs_states_by_depth_.assign(n+1,0);
+    dfs_bindings_by_depth_.assign(n+1,0);
+    dfs_computations_by_depth_.assign(n+1,0); dfs_hits_by_depth_.assign(n+1,0);
+    forward_computations_by_depth_.assign(n+1,0); forward_hits_by_depth_.assign(n+1,0);
     const auto ordering_start = std::chrono::steady_clock::now();
     std::vector<bool> selected(n, false);
     order_.assign(1, 0); // Existing successor-equivalence and output APIs use padded depths.

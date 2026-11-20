@@ -7,6 +7,8 @@ LazyCandidates::LazyCandidates(const Graph* query, Graph* data, const std::vecto
     dependencies_(order.size()), frames_(order.size()), smallest_first_(smallest_first),
     frame_limit_(workspace_bytes / (sizeof(Vertex) * (order.size() + 2))),
     share_ancestors_(workspace_bytes == std::numeric_limits<uint64_t>::max() && !data->incomingIsScan()) {
+    computations_by_depth.assign(order.size(), 0);
+    cache_hits_by_depth.assign(order.size(), 0);
     bool incoming_needed = false;
     for (uint32_t depth = 1; depth < order.size(); ++depth) {
         auto& frame = frames_[depth];
@@ -53,6 +55,7 @@ CandidateView LazyCandidates::prepare(uint32_t depth, const std::vector<Vertex>&
     key.bindings.resize(unique);
     if (frame.cached && frame.cached_key == key) {
         ++cache_hits;
+        ++cache_hits_by_depth[depth];
         return frame.active_view = frame.cached_view;
     }
     // Borrow only from live ancestors. No borrowed mutable view survives a DFS call.
@@ -60,12 +63,14 @@ CandidateView LazyCandidates::prepare(uint32_t depth, const std::vector<Vertex>&
         const Frame& ancestor = frames_[previous];
         if (ancestor.active && ancestor.probe == key) {
             ++cache_hits;
+            ++cache_hits_by_depth[depth];
             ++shared_hits;
             return frame.active_view = ancestor.active_view;
         }
     }
     frame.pins.clear();
     ++computations;
+    ++computations_by_depth[depth];
     auto& operands = frame.operands;
     operands.clear();
     uint32_t label_count = 0;

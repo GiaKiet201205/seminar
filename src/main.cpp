@@ -50,6 +50,7 @@ static void usage() {
               << "--arc-max-depth N            Run AC through bound depth N (default 3)\n"
               << "--csr-buffer-mb N            Bounded mapped outgoing-row LRU (default 0)\n"
               << "--failure-cache N             Failed-domain entries/worker (default 0)\n"
+              << "--failure-policy adaptive|fixed  Stop zero-hit cache after warmup (default adaptive)\n"
               << "--filter-budget N             Strong-filter work budget/prefix (default 8192)\n"
               << "--scheduler shared|steal      Lazy task scheduler (default shared)\n"
               << "--graph-storage auto|memory|mmap  Auto maps binary CSR in lazy mode (default auto)\n"
@@ -83,6 +84,7 @@ static Parameters parseArgs(int argc, char** argv) {
         {"csr-buffer-mb", required_argument, nullptr, 1010},
         {"arc-max-depth", required_argument, nullptr, 1011},
         {"containment-check", required_argument, nullptr, 1012},
+        {"failure-policy", required_argument, nullptr, 1013},
         {"candidate-mode", required_argument, nullptr, 'm'},
         {"intersection-order", required_argument, nullptr, 'i'},
         {"threads", required_argument, nullptr, 'j'},
@@ -152,6 +154,11 @@ static Parameters parseArgs(int argc, char** argv) {
                 break;
             case 1008:
                 parameters.workspace_mb = unsignedNumber(optarg, std::numeric_limits<uint32_t>::max());
+                break;
+            case 1013:
+                if (std::string(optarg) != "adaptive" && std::string(optarg) != "fixed")
+                    throw std::runtime_error("--failure-policy must be adaptive or fixed");
+                parameters.adaptive_failure = std::string(optarg) == "adaptive";
                 break;
             case 1010:
                 parameters.csr_buffer_mb = unsignedNumber(optarg, std::numeric_limits<uint32_t>::max());
@@ -280,6 +287,7 @@ int main(int argc, char** argv) {
         enumeration.arc_max_depth = parameters.arc_max_depth;
         enumeration.enable_containment_check = parameters.containment_check;
         enumeration.failure_cache_capacity = parameters.failure_cache;
+        enumeration.adaptive_failure = parameters.adaptive_failure;
         enumeration.filter_budget = parameters.filter_budget;
         enumeration.work_stealing = parameters.stealing;
         enumeration.enable_successor_equivalence = parameters.successor_equivalence;

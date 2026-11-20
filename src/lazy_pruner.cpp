@@ -6,14 +6,16 @@
 LazyPruner::LazyPruner(const Graph* query, Graph* data, const std::vector<Vertex>& order,
                      bool smallest_first, bool homo, LazyPruningOptions options)
     : query_(query), data_(data), order_(order), homo_(homo), options_(options),
-      affected_(order.size()), domains_(order.size()),
+      affected_(order.size()), containment_roles_(order.size()), arc_needed_(order.size(),false), domains_(order.size()),
       candidates(query, data, order, smallest_first, options.workspace_bytes / 2) {
     key_words_ = order.size() * 3 + 2;
     failure_slots_ = std::min<uint64_t>(options.failure_capacity,
         (options.workspace_bytes / 4) / (sizeof(Vertex) * key_words_ + sizeof(uint32_t)));
     failure_keys_.resize(failure_slots_ * key_words_);
     failure_lengths_.assign(failure_slots_, 0);
+    stats.failure_slots = failure_slots_;
     stats.failure_bytes = failure_keys_.capacity() * sizeof(Vertex) + failure_lengths_.capacity() * sizeof(uint32_t);
+    stats.peak_failure_bytes = stats.failure_bytes;
     domain_limit_ = (options.workspace_bytes / 4) / 64 / order.size(); // includes conservative hash-node workspace
     for (uint32_t depth = 1; depth < order.size(); ++depth)
         for (uint32_t next = depth + 1; next < order.size(); ++next) {
@@ -22,6 +24,22 @@ LazyPruner::LazyPruner(const Graph* query, Graph* data, const std::vector<Vertex
                 (!homo && query->getVertexLabel(u) == query->getVertexLabel(w)))
                 affected_[depth].push_back(next);
         }
+    // Containment adds a local distinct-value condition beyond pairwise support
+    // only when two unbound neighbors may compete for the same label domain.
+    // Cache topology decisions once, not at every data-prefix/candidate visit.
+    for (uint32_t bound = 0; bound + 1 < order.size(); ++bound) {
+        for (uint32_t a = bound + 1; a < order.size(); ++a) {
+            std::unordered_set<Label> labels;
+            bool competing = false;
+            for (uint32_t b = bound + 1; b < order.size(); ++b) {
+                if (a == b || (!query->checkEdgeExistence(order[a],order[b]) &&
+                               !query->checkEdgeExistence(order[b],order[a]))) continue;
+                arc_needed_[bound] = true;
+                competing |= !labels.insert(query->getVertexLabel(order[b])).second;
+            }
+            if (competing && !homo) containment_roles_[bound].push_back(a);
+        }
+    }
 }
 
 std::vector<Vertex> LazyPruner::failureKey(uint32_t target, uint32_t bound,
@@ -50,6 +68,8 @@ std::vector<Vertex> LazyPruner::failureKey(uint32_t target, uint32_t bound,
 void LazyPruner::remember(const std::vector<Vertex>& key) {
     if (!failure_slots_) return;
     size_t slot = failureSlot(key);
+    if (failure_lengths_[slot] == key.size() &&
+        std::equal(key.begin(),key.end(),failure_keys_.begin() + slot * key_words_)) return;
     if (failure_lengths_[slot]) ++stats.failure_resets;
     else ++failure_entries_;
     std::copy(key.begin(), key.end(), failure_keys_.begin() + slot * key_words_);
@@ -61,21 +81,45 @@ void LazyPruner::remember(const std::vector<Vertex>& key) {
 size_t LazyPruner::failureSlot(const std::vector<Vertex>& key) const {
     uint64_t hash = 1469598103934665603ULL;
     for (Vertex value : key) { hash ^= value; hash *= 1099511628211ULL; }
+    // Avalanche high vertex-ID bits before a power-of-two slot reduction.
+    hash ^= hash >> 33; hash *= 0xff51afd7ed558ccdULL;
+    hash ^= hash >> 33; hash *= 0xc4ceb9fe1a85ec53ULL;
+    hash ^= hash >> 33;
     return hash % failure_slots_;
 }
 
-bool LazyPruner::knownFailure(const std::vector<Vertex>& key) const {
+bool LazyPruner::knownFailure(const std::vector<Vertex>& key) {
     if (!failure_slots_) return false;
+    ++stats.failure_lookups;
     size_t slot = failureSlot(key);
-    return failure_lengths_[slot] == key.size() &&
-           std::equal(key.begin(), key.end(), failure_keys_.begin() + slot * key_words_);
+    bool found = failure_lengths_[slot] == key.size() &&
+        std::equal(key.begin(), key.end(), failure_keys_.begin() + slot * key_words_);
+    if (!found) {
+        ++stats.failure_misses;
+        const uint64_t warmup = std::max<uint64_t>(8192, uint64_t(failure_slots_) * 2);
+        if (options_.adaptive_failure && stats.failure_hits == 0 && stats.failure_lookups >= warmup &&
+            stats.failure_inserts >= std::min<size_t>(64,failure_slots_)) {
+            // This discards only a performance hint, never a search constraint.
+            failure_slots_ = failure_entries_ = 0;
+            std::vector<Vertex>().swap(failure_keys_);
+            std::vector<uint32_t>().swap(failure_lengths_);
+            stats.failure_bytes = 0;
+            stats.failure_auto_disabled = 1;
+        }
+    }
+    return found;
 }
 
 bool LazyPruner::check(uint32_t bound, const std::vector<Vertex>& mapping,
                        const std::vector<bool>& used, const std::function<bool()>& cancelled) {
     reduced_bound_ = UINT32_MAX;
-    const bool run_arc = options_.arc && bound <= options_.arc_max_depth;
-    const bool strong = options_.hall || run_arc || options_.containment;
+    const uint32_t n = order_.size() - 1;
+    if (bound >= n) return !cancelled();
+    const bool run_arc = options_.arc && bound <= options_.arc_max_depth && arc_needed_[bound];
+    const bool run_containment = options_.containment && !containment_roles_[bound].empty();
+    if (options_.containment && !run_containment) ++stats.containment_skipped_prefixes;
+    if (options_.arc && !run_arc) ++stats.arc_skipped_prefixes;
+    const bool strong = options_.hall || run_arc || run_containment;
     // A suffix nogood depends only on its bound arc endpoints and the used
     // values of labels that still occur in the suffix. Other prefix roles may
     // change without changing feasibility. Keep exact words, never hash alone.
@@ -99,40 +143,56 @@ bool LazyPruner::check(uint32_t bound, const std::vector<Vertex>& mapping,
         if (knownFailure(state_key)) { ++stats.failure_hits; ++stats.pruned; return false; }
     }
     uint64_t values = 0, work = 0;
+    bool terminal_complete = false;
     auto valid = [&](uint32_t d, Vertex v) {
         Vertex u = order_[d];
         return (homo_ || (!used[v] && data_->getVertexDegree(v) >= query_->getVertexDegree(u))) &&
                (!query_->checkEdgeExistence(u, u) || data_->checkEdgeExistence(v, v));
     };
-    const uint32_t n = order_.size() - 1;
     // Release capacities across all depths; speculative domains never survive
     // a call, and retaining differently sized old domains would exceed budget.
     for (auto& domain : domains_) std::vector<Vertex>().swap(domain);
     for (uint32_t d = bound + 1; d <= n; ++d) {
-        if (!strong && !std::binary_search(affected_[bound].begin(), affected_[bound].end(), d)) continue;
+        if (!strong && !std::binary_search(affected_[bound].begin(), affected_[bound].end(), d)) {
+            ++stats.unaffected_domains_skipped;
+            continue;
+        }
         if (cancelled()) return false;
         ++stats.checks;
         std::vector<Vertex> key;
-        if (options_.failure_capacity) {
+        if (failure_slots_) {
             key = failureKey(d, bound, mapping);
             if (knownFailure(key)) { ++stats.failure_hits; ++stats.pruned; return false; }
         }
         auto view = candidates.prepare(d, mapping, bound);
+        // At the last variable, checking existence then recomputing/scanning the
+        // same superset in DFS wastes work. Complete this bounded domain once;
+        // this requires no arc-consistency or containment pass.
+        const bool terminal = !strong && bound + 1 == n && d == n &&
+            view.count <= domain_limit_ && view.count <= options_.budget;
+        const bool collect = strong || terminal;
+        if (collect && bound + 1 == n && d == n && view.count <= domain_limit_ &&
+            view.count <= options_.budget) {
+            domains_[d].swap(terminal_buffer_);
+            domains_[d].clear();
+            if (domains_[d].capacity() < view.count) domains_[d].reserve(view.count);
+        }
         bool support = false, exceeded = false;
         for (uint32_t i = 0; i < view.count; ++i) {
             if (i % 256 == 0 && cancelled()) { candidates.release(d); return false; }
-            if (strong && ++work > options_.budget) { exceeded = true; break; }
+            if (collect && ++work > options_.budget) { exceeded = true; break; }
             ++stats.visits;
             Vertex v = view.values[i];
             if (!view.exact && !candidates.accepts(d, v, mapping, bound)) continue;
             if (!valid(d, v)) continue;
             support = true;
-            if (!strong) break;
+            if (!collect) { ++stats.existence_early_exits; break; }
             if (values >= domain_limit_) { exceeded = true; break; }
             domains_[d].push_back(v);
             stats.peak_domain_values = std::max(stats.peak_domain_values, ++values);
         }
         candidates.release(d);
+        if (terminal && !exceeded) terminal_complete = true;
         if (exceeded) { ++stats.budget_skips; return true; }
         if (!support) {
             ++stats.empty_domain_pruned;
@@ -141,7 +201,13 @@ bool LazyPruner::check(uint32_t bound, const std::vector<Vertex>& mapping,
             return false;
         }
     }
-    if (!strong || bound == n) return true;
+    if (!strong) {
+        if (terminal_complete) {
+            reduced_bound_ = bound;
+            ++stats.terminal_domains_materialized;
+        }
+        return !cancelled();
+    }
     // Enforce arc support among remaining roles, preserving both directions.
     // Each deletion is sound even if the fixed-point loop later hits its budget.
     if (run_arc) {
@@ -178,8 +244,8 @@ bool LazyPruner::check(uint32_t bound, const std::vector<Vertex>& mapping,
     // Lazy containment: for each potential binding, the union of compatible
     // neighbor domains must contain enough distinct values for all neighbor roles.
     // This is a necessary local Hall condition, independent of global matching.
-    if (options_.containment && !homo_) {
-        for (uint32_t a = bound + 1; a <= n; ++a) {
+    if (run_containment) {
+        for (uint32_t a : containment_roles_[bound]) {
             auto& domain = domains_[a];
             size_t keep = 0;
             for (Vertex v : domain) {

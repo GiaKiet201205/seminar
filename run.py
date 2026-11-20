@@ -12,7 +12,7 @@ root = Path(__file__).resolve().parent
 def data_argument(arguments):
     value_options = {'--query', '-q', '--output', '-o', '--output-mode', '--num', '-n',
                      '--time-limit', '-t', '--successor-equivalence', '--forward-check', '--hall-check',
-                     '--arc-check', '--failure-cache', '--filter-budget', '--scheduler', '--graph-storage',
+                     '--arc-check', '--failure-cache', '--failure-policy', '--filter-budget', '--scheduler', '--graph-storage',
                      '--incoming-mode', '--workspace-mb', '--heap-limit-mb',
                      '--csr-buffer-mb', '--arc-max-depth', '--containment-check',
                      '--candidate-mode', '--intersection-order', '--threads', '--split-threshold', '--result-buffer-rows'}

@@ -128,12 +128,18 @@ public:
     void buildIncomingIndex();
     void useIncomingScan(bool enabled) { scan_incoming_ = enabled; }
     bool incomingIsScan() const { return scan_incoming_; }
-    uint64_t residentGraphBytes() const {
+    const void* mappedAddress() const { return mapped_file_; }
+    uint64_t mappedFileBytes() const { return mapped_bytes_; }
+    // Explicit array payload estimate only, excluding mmap residency, hash-map
+    // nodes, pool allocations and allocator metadata. Never interpret as RSS.
+    uint64_t ownedGraphArrayBytes() const {
         return uint64_t(vertices_count_) * (sizeof(Label) + sizeof(Vertex)) +
                uint64_t(vertices_count_ + 1) * sizeof(uint32_t) * 2 +
                uint64_t(labels_count_ + 1) * sizeof(uint32_t) +
                original_ids_.capacity() * sizeof(uint64_t) +
                outgoing_neighbors_.capacity() * sizeof(Vertex) +
+               (core_table_ ? uint64_t(vertices_count_) * sizeof(int) : 0) +
+               (labels_offsets_ ? (uint64_t(vertices_count_) * labels_count_ + 1) * sizeof(uint32_t) : 0) +
                (mapped_topology_ ? 0 : uint64_t(offsets_[vertices_count_]) * sizeof(Vertex)) +
                incoming_offsets_.capacity() * sizeof(uint32_t) + incoming_neighbors_.capacity() * sizeof(Vertex);
     }

@@ -98,8 +98,13 @@ bool SubgraphEnum::matchWithoutConnectedPlan(Graph* query_graph, std::optional<u
     worker_threads_used_ = active_workers_ = 0;
     tasks_created_ = tasks_processed_ = tasks_completed_ = tasks_split_ = peak_queued_tasks_ = result_batches_ = 0;
     candidate_computations_ = candidate_cache_hits_ = candidate_shared_hits_ = 0;
+    dfs_candidate_computations_ = dfs_candidate_cache_hits_ = forward_candidate_computations_ = 0;
+    dfs_frames_by_depth_.clear(); dfs_states_by_depth_.clear(); dfs_bindings_by_depth_.clear();
+    dfs_computations_by_depth_.clear(); dfs_hits_by_depth_.clear();
+    forward_computations_by_depth_.clear(); forward_hits_by_depth_.clear();
     peak_candidate_buffer_bytes_ = intersection_count_ = 0;
     forward_checks_ = forward_pruned_ = forward_candidate_visits_ = 0;
+    filter_pruned_ = forward_domain_handoffs_ = forward_domain_values_reused_ = 0;
     forward_intersections_ = forward_cache_hits_ = 0;
     pruning_stats_ = {};
     candidate_scan_fallbacks_ = 0;

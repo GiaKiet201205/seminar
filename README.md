@@ -23,8 +23,7 @@ python3 run.py \
   --all --heap-limit-mb 0 \
   --graph-storage mmap --incoming-mode scan \
   --threads 1 \
-  --forward-check on --containment-check on \
-  --arc-check on --failure-cache 1024
+  --forward-check on
 ```
 
 `run.py` tự build trước khi chạy. `--all` không giới hạn thời gian hoặc số
@@ -70,8 +69,17 @@ Muốn xuất tất cả ánh xạ cụ thể, thêm `--output-mode matches` và
 Chế độ này xuất JSON thay CSV, gồm `query_vertex_ids`, `matches` và `summary`.
 Mỗi hàng trong `matches` theo thứ tự `query_vertex_ids`, dùng ID gốc của data.
 
-`filter_pruned_prefixes` là tổng prefix bị các bộ lọc loại.
-`forward_pruned_prefixes` là tên cũ của cùng tổng, không cộng thêm vào tổng.
+Từ `pruning_metrics_version = 2`, các nguyên nhân loại prefix tách biệt:
+
+```text
+filter_pruned_prefixes = forward_pruned_prefixes + failure_cache_hits
+                      + arc_pruned_prefixes + containment_pruned_prefixes
+                      + hall_pruned_prefixes
+```
+
+`forward_pruned_prefixes` chỉ đếm miền ứng viên rỗng, bằng
+`empty_domain_pruned_prefixes`. Ở bản metric 1, trường forward là alias của
+**tổng đã gồm AC**; không được cộng AC thêm lần nữa vào báo cáo cũ.
 Bộ đếm thô mô tả hoạt động, không tự chứng minh hệ số tăng tốc.
 `wall_seconds` chốt sau khi ghi/đóng file tạm, chưa gồm cập nhật ô thời gian,
 công bố file, fsync và hủy graph.
@@ -94,19 +102,81 @@ sau khi ghi hoàn tất. OOM killer/SIGKILL không thể được bắt để gh
 
 ## Bộ nhớ và tùy chọn
 
-Mặc định một worker, lazy candidates, workspace 32 MiB. Binary CSR được mmap;
+Mặc định một worker, lazy candidates, workspace 32 MiB. Failure cache và các
+bộ lọc mạnh mặc định tắt. Với cycle3, nên bắt đầu từ lệnh trên (forward checking)
+rồi đối chiếu từng tùy chọn; không mặc định bật mọi bộ lọc cho mọi query. Binary CSR được mmap;
 incoming mặc định dùng scan, không dựng thêm incoming CSR. Workspace là ngân
 sách bộ đệm, không phải giới hạn số kết quả: khi thiếu workspace, chương trình
 duyệt và kiểm tra ứng viên trực tiếp.
 
 `--csr-buffer-mb N` bật LRU cho các hàng outgoing CSR mmap; mặc định 0. Hàng
 đang được tham chiếu được pin; khi không thể thu hồi, dùng mmap trực tiếp.
-`--arc-max-depth N` giới hạn độ sâu chạy AC, mặc định 3. Khi hết budget bộ lọc,
+`--arc-max-depth N` giới hạn độ sâu chạy AC, mặc định 3. AC được bỏ qua khi
+suffix không còn cạnh giữa các vai trò chưa gán. Containment chỉ xét vai trò
+có ít nhất hai hàng xóm chưa gán cùng nhãn, nơi điều kiện distinct-value có
+thể bổ sung cho support từng cạnh. Cycle3 không có suffix như vậy sau gán
+đỉnh đầu: bật containment vẫn ghi cấu hình `on`, nhưng số kiểm tra thực tế
+bằng 0 và số prefix bỏ qua được ghi riêng. Khi hết budget bộ lọc,
 DFS tiếp tục đầy đủ. `--successor-equivalence on|off` điều khiển nén tương đương;
 lớp twin đầy đủ được gộp thành biến tập và chỉ sinh hoán vị khi có nghiệm.
 
+`--failure-cache N` đặt số slot tối đa mỗi worker trong quota byte của filter.
+Số slot thực cấp phát, occupancy, lookup, miss, hit, thay thế và số worker tự
+ngừng cache được xuất riêng. Chính sách mặc định `--failure-policy adaptive`
+quan sát ít nhất `max(8192, 2 * số slot thực)` lookup; nếu chưa có hit và đã
+lưu ít nhất `min(64, số slot)` failure, worker ngừng cache và giải phóng mảng
+cache. Điều này chỉ bỏ một tối ưu hóa, DFS vẫn tìm đầy đủ. Dùng
+`--failure-policy fixed` để giữ cache suốt lượt chạy khi cần đối chiếu.
+Tăng dung lượng không bảo đảm tăng hit nếu các khóa prefix không lặp lại.
+
+Forward existence dừng khi tìm thấy support đầu tiên, trừ khi chỉ còn một
+biến và miền vừa quota bộ nhớ/budget: khi đó lọc đầy đủ một lần, không chạy
+AC/containment vô ích, và tái dùng bộ đệm qua các prefix. Trong đường một
+luồng, DFS nhận trực tiếp miền đã lọc từ forward/AC, tránh tính lại phép giao.
+Đa luồng vẫn dùng membership trên view gốc để giữ nguyên chỉ số task donate.
+Không đủ quota thì fallback đầy đủ, không bỏ ứng viên chưa xét.
+
+`forward_to_dfs_handoffs` đếm lần chuyển miền; `forward_domain_values_reused`
+đếm giá trị chuyển giao (không bảo đảm tất cả được duyệt nếu có giới hạn).
+`candidate_domain_reuse_rate` tính `(cache hits + handoffs) / (cache lookups +
+handoffs)`, tách biệt tỷ lệ hit cache theo thời gian. Bộ đệm tái dùng biến cuối
+có quota và có số đo peak riêng; không phải global LRU mới.
+
+Cache ứng viên giữ **một kết quả gần nhất mỗi depth, mỗi provider DFS/forward**,
+không phải global LRU. Khóa phụ thuộc nhãn và các đỉnh đã gán có ràng buộc cạnh.
+Với cycle3, khóa sâu thay đổi theo từng cặp đỉnh data; tỷ lệ hit thấp có thể là
+đặc tính workload. CSV có hit/miss theo depth và tách DFS khỏi forward; JSON
+có `candidate_cache_by_depth`, gồm cả frame, states và binding hợp lệ theo
+depth. `states` đếm ứng viên sau membership miền đã lọc, trước các kiểm tra
+ràng buộc/canonical còn lại; nó không phải số prefix hợp lệ. Đổi vị trí lọc
+có thể đổi states mà không tăng số frame thực sự mở rộng. `forward_candidate_visits`
+đếm lượt quét lookahead, không đếm số giá trị phân biệt và không đổi định
+nghĩa giữa đường existence và materialize. Các miền không bị prefix mới ảnh
+hưởng được bỏ qua theo cùng quy tắc forward cũ và có counter riêng. Tỷ lệ hit được tính trên `hit + miss`, không
+phải số states. Chia sẻ view ancestor vẫn tắt với workspace hữu hạn để giữ
+thứ tự candidate nhất quán khi chia task.
+
+`RAM cao nhất` / `peak_rss_bytes` là high-water RSS **toàn tiến trình, gồm
+các trang mmap resident**. `Ước lượng mảng graph cấp phát (không gồm mmap)`
+chỉ ước lượng payload mảng, không phải tổng RAM hay một thành phần có thể
+cộng thẳng với các peak khác. Snapshot sau khi worker kết thúc tách RSS hiện
+tại thành anonymous, file-backed và shared-memory (`/proc/self/status`),
+và đo RSS/PSS riêng của VMA graph mmap (`/proc/self/smaps`). PSS phân bổ theo
+mức chia sẻ; không cộng PSS thêm vào RSS. Nếu không đọc được `/proc`, chỉ số
+snapshot ghi `unavailable` / JSON `null`.
+
+Snapshot cuối không phải phân rã của peak RSS trước đó; bộ nhớ worker có thể
+đã được giải phóng. Bộ đệm ứng viên cao nhất và peak failure cache cộng các
+peak riêng từng worker, không bảo đảm xảy ra đồng thời. Ngân sách workspace
+là hạn mức, không phải số byte đã cấp phát. File mmap bao gồm outgoing CSR,
+weak topology và các vùng chỉ mục khác; kích thước toàn file không phải RSS.
+Page cache hệ thống cũng không đồng nghĩa RSS của mapping trong tiến trình.
+
 Labels, offsets và một số metadata vẫn chiếm RAM theo O(V). Ngân sách workspace,
-buffer CSR hoặc heap không phải trần RSS của các trang mmap.
+buffer CSR hoặc heap không phải trần RSS của các trang mmap. Bật buffer LRU
+có thể tăng RAM do giữ thêm bản sao trong heap; nó không tự giảm hoặc đặt trần
+RSS graph mmap. Muốn trần vùng làm việc file-backed cần cơ chế windowed I/O/
+`pread` và quản lý page residency riêng, chưa có trong đường mmap hiện tại.
 Profile `low-memory` là tùy chọn riêng, có đặt giới hạn heap mặc định 512 MiB;
 lệnh tìm hết phía trên không dùng profile đó.
 

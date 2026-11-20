@@ -67,6 +67,14 @@ ResultFile::ResultFile(const fs::path& path, const Parameters& parameters, const
              << ",\n  \"containment_check_enabled\": " << (parameters.containment_check ? "true" : "false")
              << ",\n  \"csr_buffer_budget_bytes\": " << uint64_t(parameters.csr_buffer_mb) * 1024 * 1024
              << ",\n  \"arc_check_enabled\": " << (parameters.arc_check ? "true" : "false")
+             << ",\n  \"pruning_metrics_version\": 2"
+             << ",\n  \"forward_pruned_scope\": \"empty domains only; filter_pruned_prefixes includes failure, arc, hall and containment\""
+             << ",\n  \"states_scope\": \"candidate attempts after retained-domain membership, before remaining constraint/canonical checks; not valid prefix count\""
+             << ",\n  \"forward_candidate_visits_scope\": \"lookahead domain entries examined, may revisit values across prefixes; not unique vertices\""
+             << ",\n  \"failure_cache_policy\": " << jsonString(parameters.adaptive_failure ? "adaptive" : "fixed")
+             << ",\n  \"candidate_cache_policy\": \"one_entry_per_depth_per_provider; no_global_lru; serial_forward_domain_handoff\""
+             << ",\n  \"peak_rss_scope\": \"process high-water RSS including resident mmap pages\""
+             << ",\n  \"memory_snapshot_scope\": \"after workers finish, before summary output; not a breakdown of peak RSS\""
              << ",\n  \"failure_cache_capacity\": " << parameters.failure_cache
              << ",\n  \"filter_budget\": " << parameters.filter_budget
              << ",\n  \"scheduler\": " << jsonString(parameters.stealing ? "steal" : "shared")
@@ -145,9 +153,37 @@ void ResultFile::finish(const SubgraphEnum& enumeration, const Parameters& param
     // One registry feeds both formats, so new counters cannot silently be
     // omitted from CSV while remaining visible only in JSON.
     const auto pool = data_.csrBufferStats();
-    struct Counter { const char* key; const char* label; uint64_t value; const char* unit; bool lazy_only = false; };
+    const auto memory = memorySnapshot(data_.mappedAddress(), data_.mappedFileBytes());
+    const uint64_t candidate_requests = enumeration.candidate_computations_ + enumeration.candidate_cache_hits_;
+    const uint64_t forward_requests = enumeration.forward_candidate_computations_ + enumeration.forward_cache_hits_;
+    struct Counter { const char* key; const char* label; uint64_t value; const char* unit; bool lazy_only = false; bool available = true; };
     const Counter counters[] = {
-        {"filter_pruned_prefixes", "Số prefix bị bộ lọc loại (tổng)", enumeration.forward_pruned_, "prefix"},
+        {"forward_unaffected_domains_skipped", "Số miền forward bỏ qua vì không bị ảnh hưởng", enumeration.pruning_stats_.unaffected_domains_skipped, "miền"},
+        {"forward_existence_early_exits", "Số miền forward dừng sau support đầu tiên", enumeration.pruning_stats_.existence_early_exits, "miền"},
+        {"forward_terminal_buffer_peak_bytes", "Bộ đệm tái dùng biến cuối cao nhất (cộng worker)", enumeration.pruning_stats_.terminal_buffer_peak_bytes, "byte"},
+        {"forward_terminal_domains_materialized", "Số miền biến cuối được forward lọc đầy đủ", enumeration.pruning_stats_.terminal_domains_materialized, "miền"},
+        {"forward_to_dfs_handoffs", "Số miền chuyển trực tiếp từ forward sang DFS", enumeration.forward_domain_handoffs_, "miền"},
+        {"forward_domain_values_reused", "Số giá trị miền chuyển trực tiếp cho DFS", enumeration.forward_domain_values_reused_, "giá trị"},
+        {"current_rss_bytes", "RSS hiện tại (snapshot cuối)", memory.rss, "byte", false, memory.process_available},
+        {"current_rss_anon_bytes", "RSS anonymous hiện tại", memory.anonymous, "byte", false, memory.process_available},
+        {"current_rss_file_bytes", "RSS file-backed hiện tại (gồm mmap)", memory.file, "byte", false, memory.process_available},
+        {"current_rss_shmem_bytes", "RSS shared-memory hiện tại", memory.shared, "byte", false, memory.process_available},
+        {"graph_mapped_file_bytes", "Kích thước file graph mmap (không phải RAM)", data_.mappedFileBytes(), "byte"},
+        {"graph_mapped_rss_bytes", "RSS vùng graph mmap hiện tại", memory.graph_rss, "byte", false, memory.graph_available},
+        {"graph_mapped_pss_bytes", "PSS vùng graph mmap hiện tại", memory.graph_pss, "byte", false, memory.graph_available},
+        {"failure_cache_slots", "Số slot failure cache cấp phát ban đầu (tổng worker)", enumeration.pruning_stats_.failure_slots, "slot"},
+        {"peak_failure_cache_bytes", "Bộ nhớ failure cache cấp phát cao nhất (cộng worker)", enumeration.pruning_stats_.peak_failure_bytes, "byte"},
+        {"failure_cache_lookups", "Số lookup failure cache", enumeration.pruning_stats_.failure_lookups, "lần"},
+        {"failure_cache_misses", "Số miss failure cache", enumeration.pruning_stats_.failure_misses, "lần"},
+        {"failure_cache_auto_disabled_workers", "Số worker tự ngừng failure cache do không có hit", enumeration.pruning_stats_.failure_auto_disabled, "worker"},
+        {"containment_skipped_prefixes", "Số prefix bỏ qua containment theo cấu trúc suffix", enumeration.pruning_stats_.containment_skipped_prefixes, "prefix"},
+        {"arc_skipped_prefixes", "Số prefix bỏ qua AC theo độ sâu/cấu trúc suffix", enumeration.pruning_stats_.arc_skipped_prefixes, "prefix"},
+        {"candidate_cache_lookups", "Số lookup cache ứng viên (DFS+forward)", candidate_requests, "lần", true},
+        {"dfs_candidate_computations", "Số lần tính ứng viên DFS", enumeration.dfs_candidate_computations_, "lần", true},
+        {"dfs_candidate_cache_hits", "Số cache hit ứng viên DFS", enumeration.dfs_candidate_cache_hits_, "lần", true},
+        {"forward_candidate_computations", "Số lần tính ứng viên forward", enumeration.forward_candidate_computations_, "lần", true},
+        {"forward_candidate_cache_lookups", "Số lookup cache ứng viên forward", forward_requests, "lần", true},
+        {"filter_pruned_prefixes", "Số prefix bị bộ lọc loại (tổng)", enumeration.filter_pruned_, "prefix"},
         {"empty_domain_pruned_prefixes", "Số prefix có miền rỗng", enumeration.pruning_stats_.empty_domain_pruned, "prefix"},
         {"arc_values_removed", "Số giá trị bị AC loại", enumeration.pruning_stats_.arc_values_removed, "giá trị"},
         {"containment_values_removed", "Số giá trị bị containment loại", enumeration.pruning_stats_.containment_values_removed, "giá trị"},
@@ -167,7 +203,7 @@ void ResultFile::finish(const SubgraphEnum& enumeration, const Parameters& param
         {"forward_cache_hits", "Số cache hit forward", enumeration.forward_cache_hits_, "lần"},
         {"failure_cache_hits", "Số failure cache hit", enumeration.pruning_stats_.failure_hits, "lần"},
         {"failure_cache_inserts", "Số mục failure đã lưu", enumeration.pruning_stats_.failure_inserts, "mục"},
-        {"failure_cache_resets", "Số lần xóa failure cache", enumeration.pruning_stats_.failure_resets, "lần"},
+        {"failure_cache_resets", "Số lần thay thế slot failure cache", enumeration.pruning_stats_.failure_resets, "lần"},
         {"peak_failure_entries", "Failure cache cao nhất", enumeration.pruning_stats_.peak_failure_entries, "mục"},
         {"hall_checks", "Số kiểm tra Hall", enumeration.pruning_stats_.hall_checks, "lần"},
         {"hall_pruned_prefixes", "Số prefix bị Hall loại", enumeration.pruning_stats_.hall_pruned, "prefix"},
@@ -186,7 +222,7 @@ void ResultFile::finish(const SubgraphEnum& enumeration, const Parameters& param
         {"peak_domain_values", "Số giá trị domain cao nhất", enumeration.pruning_stats_.peak_domain_values, "giá trị"},
         {"stolen_tasks", "Số task lấy từ worker khác", enumeration.stolen_tasks_, "task"},
         {"queue_wait_ns", "Thời gian chờ hàng đợi cộng dồn", enumeration.queue_wait_ns_, "ns"},
-        {"graph_owned_array_bytes", "Ước lượng mảng graph trong RAM", data_.residentGraphBytes(), "byte"},
+        {"graph_owned_array_bytes", "Ước lượng mảng graph cấp phát (không gồm mmap)", data_.ownedGraphArrayBytes(), "byte"},
         {"incoming_index_bytes", "Dung lượng incoming CSR", data_.incomingIndexBytes(), "byte"},
         {"candidate_scan_fallbacks", "Số lần chuyển sang scan ứng viên", enumeration.candidate_scan_fallbacks_, "lần"},
         {"failure_cache_bytes", "Bộ nhớ failure cache", enumeration.pruning_stats_.failure_bytes, "byte"},
@@ -207,6 +243,10 @@ void ResultFile::finish(const SubgraphEnum& enumeration, const Parameters& param
             out_ << csvString(label) << ',' << csvString(formatted.str()) << ',' << csvString(unit) << '\n';
         };
         row("Phiên bản schema", 1);
+        row("Phiên bản metric pruning", 2);
+        row("Phạm vi forward prune", "Chỉ prefix có miền ứng viên rỗng; tổng bộ lọc gồm thêm failure, AC, Hall và containment");
+        row("Phạm vi states", "Ứng viên thử sau membership miền đã lọc, trước kiểm tra ràng buộc/canonical còn lại; không phải số prefix hợp lệ");
+        row("Phạm vi ứng viên xét khi forward", "Lượt quét phần tử miền lookahead, có thể xét lại cùng giá trị ở prefix khác; không phải số đỉnh phân biệt");
         row("Định dạng đầu vào", data_.getInputFormat());
         row("Kiểu ánh xạ", "injective_non_induced");
         row("Có hướng", "true");
@@ -228,6 +268,11 @@ void ResultFile::finish(const SubgraphEnum& enumeration, const Parameters& param
         row("Containment checking", parameters.containment_check ? "on" : "off");
         row("Ngân sách CSR buffer", uint64_t(parameters.csr_buffer_mb) * 1024 * 1024, "byte");
         row("Arc checking", parameters.arc_check ? "on" : "off");
+        row("Chính sách failure cache", parameters.adaptive_failure ? "adaptive" : "fixed");
+        row("Cache ứng viên", "one_entry_per_depth_per_provider; no_global_lru; serial_forward_domain_handoff");
+        row("Phạm vi RAM cao nhất", "Peak RSS toàn tiến trình, bao gồm các trang mmap resident");
+        row("Phạm vi snapshot bộ nhớ", "Sau khi worker kết thúc, trước khi ghi thống kê; không phải phân rã peak RSS");
+        row("Phạm vi mảng graph cấp phát", "Ước lượng payload mảng; không gồm mmap resident, hash-map nodes, allocator, pool hoặc bộ nhớ worker");
         row("Dung lượng failure cache", parameters.failure_cache, "mục/worker");
         row("Ngân sách filter", parameters.filter_budget, "bước/prefix");
         row("Scheduler", parameters.stealing ? "steal" : "shared");
@@ -243,7 +288,34 @@ void ResultFile::finish(const SubgraphEnum& enumeration, const Parameters& param
         row("Chế độ xuất kết quả", "summary (chỉ thống kê)");
         row("Số ánh xạ ghi ra đĩa", 0, "ánh xạ");
         row("Phạm vi thời gian truy vấn", "Chuẩn bị query và liệt kê/đếm; không gồm nạp graph hay ghi CSV cuối");
-        for (const auto& counter : counters) row(counter.label, counter.value, counter.unit);
+        for (const auto& counter : counters) {
+            if (counter.available) row(counter.label, counter.value, counter.unit);
+            else row(counter.label, "unavailable", counter.unit);
+        }
+        auto rate = [&](const char* label, uint64_t hits, uint64_t lookups) {
+            if (lookups) row(label, 100.0 * hits / lookups, "%");
+            else row(label, "unavailable", "%");
+        };
+        rate("Tỷ lệ hit failure cache", enumeration.pruning_stats_.failure_hits, enumeration.pruning_stats_.failure_lookups);
+        rate("Tỷ lệ hit cache ứng viên (DFS+forward)", enumeration.candidate_cache_hits_, candidate_requests);
+        rate("Tỷ lệ reuse miền (cache hit + handoff)", enumeration.candidate_cache_hits_ + enumeration.forward_domain_handoffs_,
+             candidate_requests + enumeration.forward_domain_handoffs_);
+        rate("Tỷ lệ hit cache ứng viên forward", enumeration.forward_cache_hits_, forward_requests);
+        auto depths = [&](const char* label, const std::vector<uint64_t>& values) {
+            std::ostringstream text;
+            for (size_t d = 1; d < values.size(); ++d) {
+                if (d > 1) text << ';';
+                text << d << ':' << values[d];
+            }
+            row(label,text.str(),"depth:count");
+        };
+        depths("Số frame DFS theo depth", enumeration.dfs_frames_by_depth_);
+        depths("Số states DFS theo depth", enumeration.dfs_states_by_depth_);
+        depths("Số binding hợp lệ theo depth", enumeration.dfs_bindings_by_depth_);
+        depths("Cache hit DFS theo depth", enumeration.dfs_hits_by_depth_);
+        depths("Cache miss DFS theo depth", enumeration.dfs_computations_by_depth_);
+        depths("Cache hit forward theo depth", enumeration.forward_hits_by_depth_);
+        depths("Cache miss forward theo depth", enumeration.forward_computations_by_depth_);
         row("Tỷ lệ states/matches", enumeration.emb_count_
             ? double(enumeration.state_count_) / enumeration.emb_count_ : 0.0);
         row("Thời gian nạp dữ liệu", loading, "giây");
@@ -274,9 +346,33 @@ void ResultFile::finish(const SubgraphEnum& enumeration, const Parameters& param
              << ",\n    \"peak_rss_bytes\": " << peakRssBytes();
         for (const auto& counter : counters) {
             out_ << ",\n    " << jsonString(counter.key) << ": ";
-            if (counter.lazy_only && !parameters.lazy_candidates) out_ << "null";
+            if (!counter.available || (counter.lazy_only && !parameters.lazy_candidates)) out_ << "null";
             else out_ << counter.value;
         }
+        auto rate = [&](const char* key, uint64_t hits, uint64_t lookups) {
+            out_ << ",\n    " << jsonString(key) << ": ";
+            if (lookups) out_ << double(hits) / lookups;
+            else out_ << "null";
+        };
+        rate("failure_cache_hit_rate", enumeration.pruning_stats_.failure_hits, enumeration.pruning_stats_.failure_lookups);
+        rate("candidate_cache_hit_rate", enumeration.candidate_cache_hits_, candidate_requests);
+        rate("candidate_domain_reuse_rate", enumeration.candidate_cache_hits_ + enumeration.forward_domain_handoffs_,
+             candidate_requests + enumeration.forward_domain_handoffs_);
+        rate("forward_candidate_cache_hit_rate", enumeration.forward_cache_hits_, forward_requests);
+        out_ << ",\n    \"candidate_cache_by_depth\": [";
+        for (size_t d = 1; d < enumeration.dfs_hits_by_depth_.size(); ++d) {
+            if (d > 1) out_ << ',';
+            out_ << "{\"depth\":" << d
+                 << ",\"query_vertex\":" << query_.getOriginalVertexId(enumeration.order_[d])
+                 << ",\"dfs_frames\":" << enumeration.dfs_frames_by_depth_[d]
+                 << ",\"dfs_states\":" << enumeration.dfs_states_by_depth_[d]
+                 << ",\"valid_bindings\":" << enumeration.dfs_bindings_by_depth_[d]
+                 << ",\"dfs_hits\":" << enumeration.dfs_hits_by_depth_[d]
+                 << ",\"dfs_misses\":" << enumeration.dfs_computations_by_depth_[d]
+                 << ",\"forward_hits\":" << enumeration.forward_hits_by_depth_[d]
+                 << ",\"forward_misses\":" << enumeration.forward_computations_by_depth_[d] << '}';
+        }
+        out_ << ']';
         out_ << "\n  }\n}\n";
     }
     out_.close();

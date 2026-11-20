@@ -22,12 +22,15 @@ struct alignas(64) Worker {
     std::vector<uint8_t> expanded;
     size_t buffered = 0;
     uint64_t states = 0, processed = 0, completed = 0, batches = 0, exported_expanded = 0;
-    uint64_t queue_wait_ns = 0;
+    uint64_t queue_wait_ns = 0, domain_handoffs = 0, domain_values_reused = 0;
+    std::vector<uint64_t> frames_by_depth, states_by_depth, bindings_by_depth;
     Worker(Graph* query, Graph* data, const std::vector<Vertex>& order, bool size_first,
            const SuccessorEquivalentCache& plan, uint32_t buffer_rows, uint64_t workspace,
            bool materialize) : embedding(order.size(), 0),
         used(data->getVerticesCount(), false), candidates(query, data, order, size_first, workspace),
         equivalence(plan) {
+        frames_by_depth.assign(order.size(),0); states_by_depth.assign(order.size(),0);
+        bindings_by_depth.assign(order.size(),0);
         if (materialize) rows.reserve(size_t(buffer_rows) * query->getVerticesCount());
         expanded.reserve(buffer_rows);
     }
@@ -47,6 +50,7 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
                                failure_cache_capacity, filter_budget};
     pruning.arc_max_depth = arc_max_depth;
     pruning.containment = enable_containment_check;
+    pruning.adaptive_failure = adaptive_failure;
     uint64_t worker_workspace = candidate_workspace_bytes / threads;
     uint64_t dfs_workspace = pruning.enabled() ? worker_workspace / 2 : worker_workspace;
     pruning.workspace_bytes = worker_workspace - dfs_workspace;
@@ -171,14 +175,30 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
                 [&](uint32_t depth, uint32_t begin, uint32_t requested_end) {
             if (cancelled()) return false;
             if (depth > n) return worker.equivalence.expand(worker.embedding, emit, cancelled);
+            ++worker.frames_by_depth[depth];
             // Keep original candidate indices for donated ranges. Reduced
             // lookahead domains filter membership without changing those indices.
             std::vector<Vertex> reduced = worker.pruner ? worker.pruner->takeDomain(depth) : std::vector<Vertex>{};
+            struct RecycleTerminal {
+                LazyPruner* pruner;
+                uint32_t depth;
+                std::vector<Vertex>& domain;
+                ~RecycleTerminal() { if (pruner) pruner->recycleTerminalDomain(depth,domain); }
+            } recycle{worker.pruner.get(),depth,reduced};
+            // Only serial, unrestricted calls may replace the original view:
+            // donated parallel ranges must keep their original candidate indices.
+            const bool direct_domain = threads == 1 && begin == 0 &&
+                requested_end == std::numeric_limits<uint32_t>::max() && !reduced.empty();
             auto retained = [&](Vertex v) {
-                return reduced.empty() || std::binary_search(reduced.begin(),reduced.end(),v);
+                return direct_domain || reduced.empty() || std::binary_search(reduced.begin(),reduced.end(),v);
             };
             Vertex u = order_[depth];
-            CandidateView view = worker.candidates.prepare(depth, worker.embedding);
+            CandidateView view;
+            if (direct_domain) {
+                view = {reduced.data(), uint32_t(reduced.size()), true};
+                ++worker.domain_handoffs;
+                worker.domain_values_reused += reduced.size();
+            } else view = worker.candidates.prepare(depth, worker.embedding);
             uint32_t end = requested_end == std::numeric_limits<uint32_t>::max() ? view.count : requested_end;
             if (begin > end || end > view.count) throw std::logic_error("Invalid donated DFS candidate range");
             const uint32_t block_end = worker.equivalence.blockEnd(depth);
@@ -199,6 +219,7 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
                         Vertex v = view.values[i];
                         if (!retained(v)) continue;
                         ++worker.states;
+                        ++worker.states_by_depth[slot];
                         if ((!view.exact && !worker.candidates.accepts(depth,v,worker.embedding)) ||
                             (!homo && (worker.used[v] || data_graph_->getVertexDegree(v) < query->getVertexDegree(u))) ||
                             (query->checkEdgeExistence(u,u) && !data_graph_->checkEdgeExistence(v,v))) continue;
@@ -210,6 +231,7 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
                                  !data_graph_->checkEdgeExistence(v,worker.embedding[d]))) { valid = false; break; }
                         }
                         if (!valid) continue;
+                        ++worker.bindings_by_depth[slot];
                         worker.embedding[slot] = v;
                         if (!homo) worker.used[v] = true;
                         bool proceed = subsets(slot + 1, homo ? i : i + 1);
@@ -229,11 +251,13 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
                 Vertex v = view.values[i];
                 if (!retained(v)) continue;
                 ++worker.states;
-                if (!view.exact && !worker.candidates.accepts(depth, v, worker.embedding)) continue;
-                if (!homo && (worker.used[v] || data_graph_->getVertexDegree(v) < query->getVertexDegree(u))) continue;
-                if (query->checkEdgeExistence(u, u) && !data_graph_->checkEdgeExistence(v, v)) continue;
+                ++worker.states_by_depth[depth];
+                if (!direct_domain && !view.exact && !worker.candidates.accepts(depth, v, worker.embedding)) continue;
+                if (!direct_domain && !homo && (worker.used[v] || data_graph_->getVertexDegree(v) < query->getVertexDegree(u))) continue;
+                if (!direct_domain && query->checkEdgeExistence(u, u) && !data_graph_->checkEdgeExistence(v, v)) continue;
                 worker.embedding[depth] = v;
                 if (!worker.equivalence.isCanonical(depth, worker.embedding)) continue;
+                ++worker.bindings_by_depth[depth];
                 if (!homo) worker.used[v] = true;
                 bool supported = forward_check(depth);
                 bool proceed = supported
@@ -314,6 +338,21 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
         result_batches_ += worker->batches;
         state_count_ += worker->states;
         intersection_count_ += worker->candidates.intersections;
+        forward_domain_handoffs_ += worker->domain_handoffs;
+        forward_domain_values_reused_ += worker->domain_values_reused;
+        for (uint32_t d = 1; d <= n; ++d) {
+            dfs_frames_by_depth_[d] += worker->frames_by_depth[d];
+            dfs_states_by_depth_[d] += worker->states_by_depth[d];
+            dfs_bindings_by_depth_[d] += worker->bindings_by_depth[d];
+            dfs_computations_by_depth_[d] += worker->candidates.computations_by_depth[d];
+            dfs_hits_by_depth_[d] += worker->candidates.cache_hits_by_depth[d];
+            if (worker->pruner) {
+                forward_computations_by_depth_[d] += worker->pruner->candidates.computations_by_depth[d];
+                forward_hits_by_depth_[d] += worker->pruner->candidates.cache_hits_by_depth[d];
+            }
+        }
+        dfs_candidate_computations_ += worker->candidates.computations;
+        dfs_candidate_cache_hits_ += worker->candidates.cache_hits;
         candidate_computations_ += worker->candidates.computations;
         candidate_cache_hits_ += worker->candidates.cache_hits;
         candidate_shared_hits_ += worker->candidates.shared_hits;
@@ -323,13 +362,19 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
         if (worker->pruner) {
             const auto& stats = worker->pruner->stats;
             forward_checks_ += stats.checks;
-            forward_pruned_ += stats.pruned;
+            filter_pruned_ += stats.pruned;
+            forward_pruned_ += stats.empty_domain_pruned;
             forward_candidate_visits_ += stats.visits;
 #define ADD_PRUNING_STAT(field) pruning_stats_.field += stats.field
             ADD_PRUNING_STAT(failure_hits); ADD_PRUNING_STAT(failure_inserts); ADD_PRUNING_STAT(failure_resets);
             ADD_PRUNING_STAT(hall_checks); ADD_PRUNING_STAT(hall_pruned);
             ADD_PRUNING_STAT(arc_checks); ADD_PRUNING_STAT(arc_pruned); ADD_PRUNING_STAT(budget_skips);
             ADD_PRUNING_STAT(peak_domain_values); ADD_PRUNING_STAT(peak_failure_entries);
+            ADD_PRUNING_STAT(peak_failure_bytes); ADD_PRUNING_STAT(failure_slots);
+            ADD_PRUNING_STAT(failure_lookups); ADD_PRUNING_STAT(failure_misses); ADD_PRUNING_STAT(failure_auto_disabled);
+            ADD_PRUNING_STAT(unaffected_domains_skipped); ADD_PRUNING_STAT(existence_early_exits);
+            ADD_PRUNING_STAT(terminal_domains_materialized); ADD_PRUNING_STAT(terminal_buffer_peak_bytes);
+            ADD_PRUNING_STAT(containment_skipped_prefixes); ADD_PRUNING_STAT(arc_skipped_prefixes);
             ADD_PRUNING_STAT(failure_bytes); ADD_PRUNING_STAT(empty_domain_pruned);
             ADD_PRUNING_STAT(arc_values_removed); ADD_PRUNING_STAT(containment_values_removed);
             ADD_PRUNING_STAT(containment_checks); ADD_PRUNING_STAT(containment_pruned);
@@ -338,6 +383,7 @@ void SubgraphEnum::runLazyWorkers(Graph* query, bool homo) {
             candidate_scan_fallbacks_ += lookahead.scan_fallbacks;
             forward_intersections_ += lookahead.intersections;
             forward_cache_hits_ += lookahead.cache_hits;
+            forward_candidate_computations_ += lookahead.computations;
             intersection_count_ += lookahead.intersections;
             candidate_computations_ += lookahead.computations;
             candidate_cache_hits_ += lookahead.cache_hits;
