@@ -61,6 +61,8 @@ ResultFile::ResultFile(const fs::path& path, const Parameters& parameters, const
              << ",\n  \"data_arcs\": " << data.getEdgesCount()
              << ",\n  \"query_vertices\": " << query.getVerticesCount()
              << ",\n  \"query_arcs\": " << query.getEdgesCount()
+             << ",\n  \"clique_count_mode\": " << jsonString(parameters.clique_count ? "auto" : "off")
+             << ",\n  \"star_count_mode\": " << jsonString(parameters.star_count ? "auto" : "off")
              << ",\n  \"candidate_mode\": " << jsonString(parameters.lazy_candidates ? "lazy" : "eager")
              << ",\n  \"forward_check_enabled\": " << (parameters.forward_check ? "true" : "false")
              << ",\n  \"hall_check_enabled\": " << (parameters.hall_check ? "true" : "false")
@@ -158,6 +160,25 @@ void ResultFile::finish(const SubgraphEnum& enumeration, const Parameters& param
     const uint64_t forward_requests = enumeration.forward_candidate_computations_ + enumeration.forward_cache_hits_;
     struct Counter { const char* key; const char* label; uint64_t value; const char* unit; bool lazy_only = false; bool available = true; };
     const Counter counters[] = {
+        {"reciprocal_triangle_used", "Dùng đếm tam giác hai chiều", enumeration.triangle_count_stats_.used, "bool"},
+        {"reciprocal_triangle_roots", "Số đỉnh gốc xét khi đếm tam giác", enumeration.triangle_count_stats_.roots, "đỉnh"},
+        {"reciprocal_triangle_arc_visits", "Số lượt quét cạnh ra khi đếm tam giác", enumeration.triangle_count_stats_.outgoing_arc_visits, "lượt"},
+        {"reciprocal_triangle_reverse_checks", "Số kiểm tra cạnh đối ứng khi đếm tam giác", enumeration.triangle_count_stats_.reciprocal_checks, "lần"},
+        {"reciprocal_triangle_oriented_edges", "Số cạnh hai chiều định hướng đã xét", enumeration.triangle_count_stats_.oriented_edges, "cạnh"},
+        {"reciprocal_triangle_intersections", "Số giao hàng xóm khi đếm tam giác", enumeration.triangle_count_stats_.intersections, "phép giao"},
+        {"reciprocal_triangle_unique", "Số bộ ba tam giác hai chiều không thứ tự", enumeration.triangle_count_stats_.unique_triangles, "bộ ba"},
+        {"reciprocal_triangle_streamed_roots", "Số gốc đếm tam giác dùng fallback không bộ đệm", enumeration.triangle_count_stats_.streamed_roots, "đỉnh"},
+        {"reciprocal_triangle_workspace_peak_bytes", "Bộ đệm đếm tam giác cao nhất", enumeration.triangle_count_stats_.peak_workspace_bytes, "byte"},
+        {"star_formula_used", "Dùng công thức đếm sao", enumeration.star_count_stats_.used, "bool"},
+        {"star_incoming_leaves", "Số lá yêu cầu cạnh vào tâm", enumeration.star_count_stats_.incoming_leaves, "đỉnh"},
+        {"star_outgoing_leaves", "Số lá yêu cầu cạnh ra từ tâm", enumeration.star_count_stats_.outgoing_leaves, "đỉnh"},
+        {"star_mutual_leaves", "Số lá yêu cầu cạnh hai chiều", enumeration.star_count_stats_.mutual_leaves, "đỉnh"},
+        {"star_centers_checked", "Số tâm xét khi đếm sao", enumeration.star_count_stats_.centers, "đỉnh"},
+        {"star_centers_with_matches", "Số tâm sao có ánh xạ", enumeration.star_count_stats_.nonzero_centers, "đỉnh"},
+        {"star_incoming_arc_visits", "Số cạnh quét để tính bậc vào", enumeration.star_count_stats_.incoming_arc_visits, "cạnh"},
+        {"star_outgoing_arc_visits", "Số cạnh ra quét khi đếm sao", enumeration.star_count_stats_.outgoing_arc_visits, "cạnh"},
+        {"star_reciprocal_checks", "Số kiểm tra cạnh đối ứng khi đếm sao", enumeration.star_count_stats_.reciprocal_checks, "lần"},
+        {"star_counter_peak_bytes", "Bộ đệm bộ đếm sao cao nhất", enumeration.star_count_stats_.counter_peak_bytes, "byte"},
         {"forward_unaffected_domains_skipped", "Số miền forward bỏ qua vì không bị ảnh hưởng", enumeration.pruning_stats_.unaffected_domains_skipped, "miền"},
         {"forward_existence_early_exits", "Số miền forward dừng sau support đầu tiên", enumeration.pruning_stats_.existence_early_exits, "miền"},
         {"forward_terminal_buffer_peak_bytes", "Bộ đệm tái dùng biến cuối cao nhất (cộng worker)", enumeration.pruning_stats_.terminal_buffer_peak_bytes, "byte"},
@@ -262,6 +283,10 @@ void ResultFile::finish(const SubgraphEnum& enumeration, const Parameters& param
         row("Số cạnh có hướng dữ liệu", data_.getEdgesCount(), "cạnh");
         row("Số đỉnh truy vấn", query_.getVerticesCount(), "đỉnh");
         row("Số cạnh truy vấn", query_.getEdgesCount(), "cạnh");
+        row("Phương pháp đếm", enumeration.counting_strategy_);
+        row("Chế độ đếm clique", parameters.clique_count ? "auto" : "off");
+        row("Chế độ đếm sao", parameters.star_count ? "auto" : "off");
+        row("Phạm vi phương pháp đếm sao", "Công thức chỉ dùng khi summary không giới hạn; không chạy DFS/bộ lọc/SE trong nhánh này");
         row("Chế độ ứng viên", parameters.lazy_candidates ? "lazy" : "eager");
         row("Forward checking", parameters.forward_check ? "on" : "off");
         row("Hall checking", parameters.hall_check ? "on" : "off");
@@ -331,6 +356,7 @@ void ResultFile::finish(const SubgraphEnum& enumeration, const Parameters& param
         row("RAM cao nhất", peakRssBytes(), "byte");
     } else {
         out_ << "\n  ],\n  \"summary\": {\n    \"status\": " << jsonString(status)
+             << ",\n    \"counting_strategy\": " << jsonString(enumeration.counting_strategy_)
              << ",\n    \"complete\": " << (std::string(status) == "completed" ? "true" : "false")
              << ",\n    \"match_count\": " << rows_
              << ",\n    \"loading_seconds\": " << loading

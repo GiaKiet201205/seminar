@@ -1,4 +1,6 @@
 set(FILE_SRC
+        triangle_counter.cpp
+        star_counter.cpp
         lazy_candidates.cpp
         lazy_pruner.cpp
         lazy_enumeration.cpp

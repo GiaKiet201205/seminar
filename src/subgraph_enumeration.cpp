@@ -95,6 +95,9 @@ bool SubgraphEnum::recordMatch() {
 bool SubgraphEnum::matchWithoutConnectedPlan(Graph* query_graph, std::optional<uint64_t> count_limit,
                                             std::optional<uint32_t> time_limit, bool homo) {
     equivalence_cache_ = nullptr;
+    counting_strategy_ = "dfs";
+    star_count_stats_ = {};
+    triangle_count_stats_ = {};
     worker_threads_used_ = active_workers_ = 0;
     tasks_created_ = tasks_processed_ = tasks_completed_ = tasks_split_ = peak_queued_tasks_ = result_batches_ = 0;
     candidate_computations_ = candidate_cache_hits_ = candidate_shared_hits_ = 0;

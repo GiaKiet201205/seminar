@@ -14,6 +14,9 @@ void SubgraphEnum::matchLazy(Graph* query, std::optional<uint64_t> count_limit,
     emb_count_ = state_count_ = intersection_count_ = 0;
     timed_out_ = false;
     equivalence_cache_ = nullptr;
+    counting_strategy_ = "dfs";
+    star_count_stats_ = {};
+    triangle_count_stats_ = {};
     equivalence_groups_ = compressed_ = compressed_neq_ = 0;
     equivalence_pruned_prefixes_ = equivalence_expanded_matches_ = 0;
     candidate_computations_ = candidate_cache_hits_ = candidate_shared_hits_ = 0;
@@ -79,6 +82,28 @@ void SubgraphEnum::matchLazy(Graph* query, std::optional<uint64_t> count_limit,
     if (time_limit && *time_limit == 0) {
         timed_out_ = true;
         query_time_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        return;
+    }
+    // Exact formula counting applies only to unrestricted injective count-only
+    // calls. Mapping export, homomorphism, limits and unsupported stars use DFS.
+    if (enable_star_count && !homo && !on_match && !on_match_batch && PRINT_RESULT == 0 &&
+        !count_limit && !time_limit && countStarSummary(*query,*data_graph_,emb_count_,star_count_stats_)) {
+        counting_strategy_ = "star_formula";
+        worker_threads_used_ = active_workers_ = 1;
+        preprocessing_time_ = star_count_stats_.preparation_seconds;
+        enumeration_time_ = star_count_stats_.counting_seconds;
+        query_time_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        std::cout << "Counting strategy: star_formula (exact count; no mapping enumeration)" << std::endl;
+        return;
+    }
+    if (enable_clique_count && !homo && !on_match && !on_match_batch && PRINT_RESULT == 0 &&
+        !count_limit && !time_limit && countReciprocalTriangles(*query,*data_graph_,
+            candidate_workspace_bytes,emb_count_,triangle_count_stats_)) {
+        counting_strategy_ = "reciprocal_triangle";
+        worker_threads_used_ = active_workers_ = 1;
+        enumeration_time_ = triangle_count_stats_.counting_seconds;
+        query_time_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        std::cout << "Counting strategy: reciprocal_triangle (exact count; oriented neighbor intersections)" << std::endl;
         return;
     }
     runLazyWorkers(query, homo);

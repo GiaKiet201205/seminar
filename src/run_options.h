@@ -7,7 +7,7 @@
 struct Parameters {
     std::string data, query, output;
     bool all_results = false;
-    bool summary_only = true;
+    bool summary_only = true, star_count = true, clique_count = true;
     bool lazy_candidates = true, smallest_first = true, threads_explicit = false;
     bool forward_check = false;
     bool hall_check = false, arc_check = false, stealing = false, mmap_graph = false;

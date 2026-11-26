@@ -40,6 +40,8 @@ static void usage() {
               << "--threads N|auto             Lazy DFS workers (default 1)\n"
               << "--split-threshold N          Donate large candidate ranges (default 256)\n"
               << "--result-buffer-rows N       Rows per worker/output batch (default 256)\n"
+              << "--clique-count auto|off       Exact reciprocal K3 count for unlimited summary (default auto)\n"
+              << "--star-count auto|off         Exact star formula for unlimited summary (default auto)\n"
               << "--candidate-mode lazy|eager    On-demand CSR candidates (default lazy)\n"
               << "--intersection-order size|query  Operand ordering in lazy mode (default size)\n"
               << "--successor-equivalence on|off  Directed query compression (default on)\n"
@@ -85,6 +87,8 @@ static Parameters parseArgs(int argc, char** argv) {
         {"arc-max-depth", required_argument, nullptr, 1011},
         {"containment-check", required_argument, nullptr, 1012},
         {"failure-policy", required_argument, nullptr, 1013},
+        {"star-count", required_argument, nullptr, 1014},
+        {"clique-count", required_argument, nullptr, 1015},
         {"candidate-mode", required_argument, nullptr, 'm'},
         {"intersection-order", required_argument, nullptr, 'i'},
         {"threads", required_argument, nullptr, 'j'},
@@ -154,6 +158,16 @@ static Parameters parseArgs(int argc, char** argv) {
                 break;
             case 1008:
                 parameters.workspace_mb = unsignedNumber(optarg, std::numeric_limits<uint32_t>::max());
+                break;
+            case 1015:
+                if (std::string(optarg) != "auto" && std::string(optarg) != "off")
+                    throw std::runtime_error("--clique-count must be auto or off");
+                parameters.clique_count = std::string(optarg) == "auto";
+                break;
+            case 1014:
+                if (std::string(optarg) != "auto" && std::string(optarg) != "off")
+                    throw std::runtime_error("--star-count must be auto or off");
+                parameters.star_count = std::string(optarg) == "auto";
                 break;
             case 1013:
                 if (std::string(optarg) != "adaptive" && std::string(optarg) != "fixed")
@@ -269,6 +283,8 @@ int main(int argc, char** argv) {
         std::cout << "Graph Loading Time (s):" << loading << '\n';
         ResultFile result(output, parameters, data, query);
         SubgraphEnum enumeration(&data);
+        enumeration.enable_star_count = parameters.star_count;
+        enumeration.enable_clique_count = parameters.clique_count;
         enumeration.worker_threads = parameters.lazy_candidates ? parameters.threads : 1;
         enumeration.candidate_workspace_bytes = uint64_t(parameters.workspace_mb) * 1024 * 1024;
         enumeration.split_threshold = parameters.split_threshold;
@@ -306,6 +322,7 @@ int main(int argc, char** argv) {
                   << "Enumeration Time (s):\t" << enumeration.enumeration_time_ << '\n'
                   << "Preprocessing Time (s):\t" << enumeration.preprocessing_time_ << '\n'
                   << "Ordering Time (s):\t" << enumeration.ordering_time_ << '\n'
+                  << "Counting strategy: " << enumeration.counting_strategy_ << '\n'
                   << "State Count:\t" << enumeration.state_count_ << '\n'
                   << "Workers used: " << enumeration.active_workers_ << "/" << enumeration.worker_threads_used_ << '\n'
                   << "Tasks processed/split: " << enumeration.tasks_processed_ << "/" << enumeration.tasks_split_ << '\n'

@@ -14,6 +14,8 @@
 
 #include "successor_equivalent_cache.h"
 #include "lazy_pruner.h"
+#include "star_counter.h"
+#include "triangle_counter.h"
 
 #if PRINT_MEM_INFO == 1
 #include <thread>
@@ -71,6 +73,10 @@ public:
     uint64_t tasks_created_ = 0, tasks_processed_ = 0, tasks_completed_ = 0;
     uint64_t tasks_split_ = 0, peak_queued_tasks_ = 0, result_batches_ = 0;
     bool use_lazy_candidates = true;
+    bool enable_star_count = true, enable_clique_count = true;
+    const char* counting_strategy_ = "dfs";
+    StarCountStats star_count_stats_;
+    TriangleCountStats triangle_count_stats_;
     bool smallest_intersection_first = true;
     bool enable_forward_check = false;
     bool enable_hall_check = false, enable_arc_check = false, enable_containment_check = false;

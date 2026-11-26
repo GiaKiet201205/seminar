@@ -15,7 +15,7 @@ def data_argument(arguments):
                      '--arc-check', '--failure-cache', '--failure-policy', '--filter-budget', '--scheduler', '--graph-storage',
                      '--incoming-mode', '--workspace-mb', '--heap-limit-mb',
                      '--csr-buffer-mb', '--arc-max-depth', '--containment-check',
-                     '--candidate-mode', '--intersection-order', '--threads', '--split-threshold', '--result-buffer-rows'}
+                     '--candidate-mode', '--star-count', '--clique-count', '--intersection-order', '--threads', '--split-threshold', '--result-buffer-rows'}
     index = 0
     while index < len(arguments):
         token = arguments[index]

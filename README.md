@@ -45,6 +45,76 @@ giới hạn kế thừa từ hệ điều hành vẫn có hiệu lực. Không 
 Để dùng LiveJournal1, thay data bằng
 `datasets/snap/soc-LiveJournal1.txt.gz.tcsr`.
 
+## Đếm nhanh sao khi chỉ cần CSV
+
+Lazy mode tự nhận diện sao phù hợp khi tìm hết ở chế độ summary. Chạy riêng
+`star_in` 4 đỉnh, không giới hạn thời gian/số ánh xạ:
+
+```sh
+python3 run.py datasets/snap/soc-pokec-relationships.txt.gz.tcsr \
+  --query datasets/queries/motifs/4/star_in.graph \
+  --all --heap-limit-mb 0 --star-count auto
+```
+
+Đổi query thành `datasets/queries/motifs/4/star_mixed.graph` để đếm sao hỗn hợp.
+Không cần bật/tắt successor equivalence hoặc các bộ lọc để sử dụng nhánh này.
+Terminal và CSV ghi `star_formula` khi áp dụng; `--star-count off` buộc dùng
+DFS để đối chiếu. Tùy chọn mặc định là `auto`, nên lệnh cũ cũng được hưởng
+nhánh đếm nhanh sau khi build lại.
+
+Đây là số ánh xạ injective, non-induced chính xác, không phải số tập đỉnh.
+Với cùng nhãn lá và đã loại chính tâm khỏi miền, gọi `a` là bậc vào, `b` là
+bậc ra và `r` là số hàng xóm hai chiều của tâm:
+
+- Sao vào ba lá cộng `a(a-1)(a-2)`.
+- Sao một lá vào, hai lá ra cộng `(a-r)b(b-1) + r(b-1)(b-2)` khi đủ ứng viên.
+  Phần thứ hai loại trường hợp lá vào bị chọn lại làm lá ra.
+
+Code cũng xử lý sao một chiều nhiều lá, sao hai chiều và các sao hỗn hợp có
+nhiều nhất một lá ở ít nhất một nhóm hướng (vào hoặc ra), kể cả khi có lá
+hai chiều. Tất cả lá phải cùng nhãn; nhãn tâm có thể khác. Query có self-loop,
+nhãn lá khác nhau hoặc cấu trúc ngoài phạm vi tự chuyển sang DFS.
+
+Công thức chỉ dùng cho count-only injective không giới hạn. Xuất JSON ánh xạ,
+homomorphism, `--num`/`--time-limit` hữu hạn hoặc eager mode vẫn dùng đường
+liệt kê. Khi dùng công thức, không chạy DFS/AC/Hall/containment/failure cache
+hay sinh lại hoán vị; các bộ đếm đó bằng 0. Việc đếm thực hiện bằng một luồng,
+kể cả khi cấu hình nhiều worker. CSV/JSON bổ sung phương pháp đếm, số tâm,
+số cạnh quét, số kiểm tra cạnh đối ứng và peak bộ đệm đếm sao.
+
+Không dựng incoming CSR. Sao vào dùng một mảng bậc vào `uint32_t` O(V), khoảng
+6,23 MiB với Pokec; sao ra đồng nhãn không cần mảng này. Sao hỗn hợp kiểm tra
+cạnh đối ứng khi quét hàng outgoing. Tất cả tích/tổng đều kiểm tra tràn
+`uint64_t` và báo `count_overflow` thay vì công bố số đếm bị cuộn.
+
+## Đếm nhanh clique_mutual 3 đỉnh
+
+Summary không giới hạn tự dùng `reciprocal_triangle` cho query ba đỉnh cùng
+nhãn, đủ sáu cạnh có hướng và không có self-loop. Ví dụ trên LiveJournal1:
+
+```sh
+python3 run.py datasets/snap/soc-LiveJournal1.txt.gz.tcsr \
+  --query datasets/queries/motifs/3/clique_mutual.graph \
+  --all --heap-limit-mb 0 --clique-count auto
+```
+
+Thuật toán định hướng theo `(bậc weak, ID)` để mỗi tam giác chỉ có một gốc.
+Chỉ xét hàng xóm hai chiều đứng sau gốc, giao các hàng outgoing để tìm cạnh
+còn lại, kiểm tra hướng đối ứng và cộng 6 cho mỗi bộ ba không thứ tự. Không
+thử tổ hợp ba đỉnh từ miền toàn graph, không dựng incoming CSR hoặc chỉ mục
+mutual-edge cho toàn graph. Bộ đệm hàng xóm dùng quota `--workspace-mb`; khi
+quota bằng 0 hoặc hàng vượt quota, dùng giao streaming không bộ đệm thay vì
+quay về thử tổ hợp toàn miền.
+
+CSV ghi `Phương pháp đếm = reciprocal_triangle`, số bộ ba không thứ tự,
+số phép giao, probe đối ứng, fallback và peak bộ đệm. DFS/SE/bộ lọc không chạy
+trong nhánh này. Đếm dùng một luồng và kiểm tra tràn `uint64_t`.
+`--clique-count off` buộc trở về DFS để đối chiếu. JSON từng ánh xạ,
+homomorphism, giới hạn hữu hạn, query có nhãn khác nhau hoặc self-loop vẫn
+đi theo DFS. Nhánh này chưa mở rộng cho clique nhiều hơn ba đỉnh.
+
+Nếu có lượt chạy cũ, nó không tự nhận code mới; cần dừng lượt đó và chạy lại.
+
 ## Kết quả
 
 Chương trình chỉ tạo `results/` khi bạn chạy tìm kiếm và dùng đường dẫn output
