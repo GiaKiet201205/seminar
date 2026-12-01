@@ -87,6 +87,21 @@ Không dựng incoming CSR. Sao vào dùng một mảng bậc vào `uint32_t` O(
 cạnh đối ứng khi quét hàng outgoing. Tất cả tích/tổng đều kiểm tra tràn
 `uint64_t` và báo `count_overflow` thay vì công bố số đếm bị cuộn.
 
+## Đếm nhanh mẫu 4 đỉnh
+
+Với summary injective không giới hạn, mẫu 4 đỉnh không còn chạy qua task queue
+đa luồng. Thư viện sử dụng đường đếm 4 tầng duy nhất bằng giao CSR theo từng
+ứng viên, và một nhánh chuyên biệt cho đường/cycle/diamond/tailed triangle/clique
+đơn hướng. Các nhánh này vẫn chỉ kích hoạt khi không xuất ánh xạ, không dùng
+homomorphism và không đặt giới hạn; `--star-count`/`--clique-count` tiếp tục giữ
+ưu tiên công thức tương ứng.
+
+Hai chu trình cũng có nhánh chuyên biệt: `4/cycle_mutual` chỉ duyệt hai hướng
+một lần từ đỉnh nhỏ nhất, còn `6/cycle` ghép đường đi hai cạnh từ gốc với đường
+đi ba cạnh quay về gốc bằng giao CSR, tránh DFS toàn bộ đường đi năm cạnh. Cả
+hai chỉ kích hoạt cho summary injective không giới hạn và đồng nhãn; cấu hình
+khác vẫn dùng đường đếm tổng quát.
+
 ## Đếm nhanh clique_mutual 3 đỉnh
 
 Summary không giới hạn tự dùng `reciprocal_triangle` cho query ba đỉnh cùng
